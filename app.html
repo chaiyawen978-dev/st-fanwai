@@ -216,6 +216,7 @@ const ICON = {
     del: '<svg viewBox="0 0 24 24"><path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/></svg>',
     redo: '<svg viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4.5v4h-4"/></svg>',
     stop: '<svg viewBox="0 0 24 24"><rect x="7" y="7" width="10" height="10" rx="2"/></svg>',
+    min: '<svg viewBox="0 0 24 24"><rect x="4" y="4.5" width="16" height="15" rx="3"/><rect x="11" y="11.5" width="6.5" height="5.5" rx="1.3"/></svg>',
     go: '<svg viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg>',
 };
 let toastT = 0;
@@ -597,7 +598,7 @@ function switchTab(t) {
     S.tab = t; $$('#nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
     $$('.page').forEach(p => p.hidden = p.dataset.page !== t); render();
 }
-document.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeApp(); }, true);
+document.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeApp(); else if (e.target.closest('[data-min]')) { e.stopPropagation(); try { P.FanwaiST.minimize(); } catch (er) { /* */ } } }, true);
 $('#nav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); };
 
 /* ---------- 番外库 ---------- */
@@ -621,7 +622,7 @@ function libGroups() {
 }
 function renderLib() {
     const pg = $('.page[data-page=lib]'); const st = pg.scrollTop;
-    const XB = typeof closeApp === 'function' ? `<button class="ib xbtn" data-x>${ICON.x}</button>` : '';
+    const XB = typeof closeApp === 'function' ? `<button class="ib" data-min>${ICON.min}</button><button class="ib xbtn" data-x>${ICON.x}</button>` : '';
     const inCol = S.libChar !== 'all';
     const showCols = !inCol && !S.q && S.libView !== 'all';
     let head;
@@ -705,7 +706,7 @@ function renderGen() {
     const tp = allTpls().find(x => x.id === g.tpl && x.text === g.text);
     const b = c ? biOf(c.id) : null;
     const povT = c && u ? (povLabel(g.pov, c, u) || '不指定') : '不指定';
-    pg.innerHTML = `<div class="hd"><h1>写番外</h1><div class="acts"><button class="tb" data-a="tpls">模板</button><button class="ib xbtn" data-x>${ICON.x}</button></div></div>
+    pg.innerHTML = `<div class="hd"><h1>写番外</h1><div class="acts"><button class="tb" data-a="tpls">模板</button><button class="ib" data-min>${ICON.min}</button><button class="ib xbtn" data-x>${ICON.x}</button></div></div>
 ${g.cont ? `<div class="sec" style="margin-top:6px"><div class="box"><div class="row"><span class="t">续写《${esc(g.cont.title)}》<small>写完接在原文后面。指令里可以写接下来的走向，不写就自然往下写</small></span><button class="tb" data-a="nocont">取消</button></div></div></div>` : ''}
 <div class="sec" style="margin-top:${g.cont ? 14 : 6}px"><div class="box">
   ${genRow('char', '角色', c ? esc(c.name) : '没有', c ? avHTML(c, 'av sm') : '')}
@@ -779,7 +780,7 @@ ${b ? `<div class="sec"><h2>谁说外语</h2><div class="box"><button class="row
 function writeHTML(g) {
     const wait = `<span style="color:var(--sub)">${SET.get().mode !== 'custom' ? '正在写，酒馆模式写完才一次显示' : g.thinking ? '模型在思考' : '正在连接'}<span class="dots"></span>${g.secs ? ' ' + g.secs + ' 秒' : ''}</span>`;
     const run = g.state === 'run';
-    return `<div class="fh"><button class="ib" data-a="back">${ICON.back}</button><b>${run ? '正在写' : '没写成'}</b><span style="width:34px"></span></div>
+    return `<div class="fh"><button class="ib" data-a="back">${ICON.back}</button><b>${run ? '正在写' : '没写成'}</b><button class="ib" data-min>${ICON.min}</button></div>
 <div class="fb"><div class="rh"><h2>${esc(g.title || '')}</h2><div class="m"><span class="wc">${words(g.out).toLocaleString()} 字</span></div></div>
 ${g.state === 'err' ? `<div class="rp" style="color:var(--red);max-height:none">${esc(g.err)}</div>` : ''}
 <div class="rt">${g.out ? fmtText(g.out) : run ? wait : ''}</div></div>
@@ -836,9 +837,9 @@ async function runGen() {
         const out = await generate({ c, u, text, words: g.words }, (t, th) => { if (th) g.thinking = true; else g.out = t; liveDraw(); });
         const s = await storeStory(out, g); g.state = 'idle'; g.out = '';
         const L = document.getElementById('writing'); if (L) L.remove();
-        renderGen(); openStory(s, !!L); toast('已存到番外');
+        S.lastDone = Date.now(); renderGen(); openStory(s, !!L); toast('已存到番外');
     } catch (e) {
-        g.state = 'err'; g.err = e.name === 'AbortError' ? (g.out ? '已停止，可以保存已写的部分。' : '已停止。') : (e.message || String(e));
+        S.lastErr = Date.now(); g.state = 'err'; g.err = e.name === 'AbortError' ? (g.out ? '已停止，可以保存已写的部分。' : '已停止。') : (e.message || String(e));
         if (!document.getElementById('writing')) toast('没写成：' + clip(g.err, 30), 3500);
         liveDraw();
     }
@@ -858,7 +859,7 @@ async function runContinue() {
         s.text = s.text.replace(/\s+$/, '') + '\n\n' + out; s.upd = Date.now(); await save('stories', s);
         g.state = 'idle'; g.out = ''; g.cont = null; g.text = (allTpls().find(x => x.id === g.tpl) || {}).text || '';
         const L = document.getElementById('writing'); if (L) L.remove();
-        renderLib(); renderGen(); openStory(s, !!L); toast('已接在原文后面');
+        S.lastDone = Date.now(); renderLib(); renderGen(); openStory(s, !!L); toast('已接在原文后面');
     } catch (e) { g.state = 'err'; g.err = e.name === 'AbortError' ? '已停止。' : (e.message || String(e)); liveDraw(); }
     ctrl = null; renderGen();
 }
@@ -893,7 +894,7 @@ function renderChars() {
     const pg = $('.page[data-page=chars]'); const st = pg.scrollTop; const seg = S.charSeg;
     const list = seg === 'chars' ? D.chars : D.users;
     const cur = seg === 'chars' ? curCharKey() : '';
-    pg.innerHTML = `<div class="hd"><h1>角色</h1><div class="acts"><button class="ib xbtn" data-x>${ICON.x}</button></div></div>
+    pg.innerHTML = `<div class="hd"><h1>角色</h1><div class="acts"><button class="ib" data-min>${ICON.min}</button><button class="ib xbtn" data-x>${ICON.x}</button></div></div>
 <div class="seg"><button class="${seg === 'chars' ? 'on' : ''}" data-seg="chars">char ${D.chars.length}</button><button class="${seg === 'users' ? 'on' : ''}" data-seg="users">我的人设 ${D.users.length}</button></div>
 ${list.length ? `<div class="sec" style="margin-top:8px"><div class="box">${list.map(x => `<button class="row" data-id="${esc(x.id)}">${avHTML(x)}<span class="t">${esc(x.name)}${(seg === 'chars' ? x.id === cur : x.name === curUserName()) ? ' <small style="display:inline;color:var(--ink);font-weight:700">· 当前</small>' : ''}<small>${esc(clip((seg === 'chars' ? descOf(x) : x.desc).replace(/\s+/g, ' ') || '没有设定', 40))}</small></span>${seg === 'chars' ? `<span class="v">${D.stories.filter(s => s.charId === x.id).length} 篇</span>` : ''}</button>`).join('')}</div></div>`
         : `<div class="empty"><b>${seg === 'chars' ? '酒馆里还没有角色' : '酒馆里还没有人设'}</b>${seg === 'chars' ? '先在酒馆里导入角色卡' : '先在酒馆的人设管理里建一个'}</div>`}
@@ -928,7 +929,7 @@ function renderSet() {
     const pg = $('.page[data-page=set]'); const st = pg.scrollTop; const s = SET.get();
     const sw = (k, on, t, sub = '') => `<div class="row"><span class="t">${t}${sub ? `<small>${sub}</small>` : ''}</span><label class="sw"><input type="checkbox" data-sw="${k}" ${on ? 'checked' : ''}><i></i></label></div>`;
     const total = D.stories.reduce((n, x) => n + words(x.text), 0);
-    pg.innerHTML = `<div class="hd"><h1>设置</h1><div class="acts"><button class="ib xbtn" data-x>${ICON.x}</button></div></div>
+    pg.innerHTML = `<div class="hd"><h1>设置</h1><div class="acts"><button class="ib" data-min>${ICON.min}</button><button class="ib xbtn" data-x>${ICON.x}</button></div></div>
 <div class="sec" style="margin-top:6px"><h2>生成方式</h2><div class="box">
   <button class="row" data-s="mode-st"><span class="t">酒馆当前的 API<small>走你自己的预设，会带上角色卡、人设和聊天记录</small></span>${s.mode !== 'custom' ? '<span class="v" style="color:var(--ink);font-weight:800">✓</span>' : ''}</button>
   <button class="row" data-s="mode-custom"><span class="t">自定义 API<small>OpenAI 兼容接口，能边写边显示，不占酒馆</small></span>${s.mode === 'custom' ? '<span class="v" style="color:var(--ink);font-weight:800">✓</span>' : ''}</button>
@@ -951,7 +952,7 @@ ${s.mode === 'custom' ? `<div class="sec"><h2>自定义 API</h2><div class="box"
   <button class="row" data-s="import"><span class="t" style="font-weight:700">从备份恢复</span></button>
   <button class="row" data-s="txtall"><span class="t" style="font-weight:700">导出全部番外为 txt</span></button>
 </div><p class="hint">番外存在这个浏览器里（和酒馆同一个），换设备不会同步。</p></div>
-<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.4.0 · 生成、存储你和角色的番外</small></span></div></div></div>`;
+<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.5.0 · 生成、存储你和角色的番外</small></span></div></div></div>`;
     pg.scrollTop = st;
     pg.onchange = e => {
         const k = e.target.dataset.sw; if (!k) return;
@@ -1034,7 +1035,7 @@ async function importBackup() {
     catch (e) { document.body.innerHTML = '<p style="padding:40px;text-align:center">浏览器不支持本地存储，换个浏览器打开试试。</p>'; return; }
         $('#nav [data-tab=lib]').addEventListener('click', () => $('#nav [data-tab=lib] span').classList.remove('dotm'));
     switchTab(D.stories.length ? 'lib' : 'gen');
-    window.FW = { refresh: () => { applyTheme(); refreshST(); render(); }, open: tab => { applyTheme(); refreshST(); const g = G(); if (g.state !== 'run' && !g.cont) { const ck = curCharKey(); if (ck && charOf(ck)) g.charId = ck; const cu = D.users.find(u => u.name === curUserName()); if (cu) g.userId = cu.id; } if (tab) switchTab(tab); else render(); } };
+    window.FW = { state: () => { const g = S.gen || {}; return { state: g.state || 'idle', secs: g.secs || 0, words: words(g.out || ''), title: g.title || '', done: S.lastDone || 0 }; }, refresh: () => { applyTheme(); refreshST(); render(); }, open: tab => { applyTheme(); refreshST(); const g = G(); if (g.state !== 'run' && !g.cont) { const ck = curCharKey(); if (ck && charOf(ck)) g.charId = ck; const cu = D.users.find(u => u.name === curUserName()); if (cu) g.userId = cu.id; } if (tab) switchTab(tab); else render(); } };
 })();
 </script>
 </body>
