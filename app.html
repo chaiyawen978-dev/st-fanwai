@@ -149,6 +149,21 @@ html[data-theme=dark] #nav button{color:var(--faint)}
 .col small{font-size:12px;color:var(--sub)}
 .col i{font-style:normal;font-size:12.5px;color:var(--ink);opacity:.75;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;margin-top:6px}
 .hd h1.sm{font-size:24px;overflow:hidden;text-overflow:ellipsis}
+/* 跟随酒馆美化 */
+html[data-st]{--bg:var(--st-solid);--ink:var(--st-body);--sub:color-mix(in srgb,var(--st-body) 60%,transparent);--faint:color-mix(in srgb,var(--st-body) 30%,transparent);--fill:color-mix(in srgb,var(--st-mes) 75%,color-mix(in srgb,var(--st-body) 9%,transparent));--fill2:color-mix(in srgb,var(--st-body) 16%,transparent);--red:#ff6b5e}
+html[data-st],html[data-st] body{background:var(--st-solid)}
+html[data-st] body{font-family:var(--st-font),"PingFang SC","Noto Sans SC",sans-serif}
+html[data-st] #app,html[data-st] .full{background:var(--st-bgimg)}
+html[data-st] #nav{background:color-mix(in srgb,var(--st-solid) 82%,transparent);-webkit-backdrop-filter:blur(var(--st-blur));backdrop-filter:blur(var(--st-blur));border-top:1px solid var(--st-border)}
+html[data-st] #nav button{color:var(--sub)}
+html[data-st] #nav button.on{color:var(--ink)}
+html[data-st] #sheet{background:var(--st-solid);border-top:1px solid var(--st-border)}
+html[data-st] .full .ff{background:color-mix(in srgb,var(--st-solid) 82%,transparent);-webkit-backdrop-filter:blur(var(--st-blur));backdrop-filter:blur(var(--st-blur))}
+html[data-st] .tcard,html[data-st] .col,html[data-st] .box,html[data-st] .out{border:1px solid var(--st-border);-webkit-backdrop-filter:blur(var(--st-blur));backdrop-filter:blur(var(--st-blur))}
+html[data-st] .reader .rt{font-family:var(--st-font),"PingFang SC","Noto Sans SC",sans-serif;background:var(--st-mes);margin:6px 12px 30px;padding:16px 16px 22px;border-radius:12px;border:1px solid var(--st-border);-webkit-backdrop-filter:blur(var(--st-blur));backdrop-filter:blur(var(--st-blur))}
+html[data-st] .q{color:var(--st-quote)}
+html[data-st] .em{color:var(--st-em);font-style:italic}
+html[data-st] .q .tr,html[data-st] .tr{color:var(--st-em)}
 </style>
 </head>
 <body>
@@ -234,6 +249,35 @@ function refreshST() {
     D.users = users;
 }
 function descOf(c) { return c._ch ? cardDesc(c._ch) : (c.desc || ''); }
+
+/* 跟随酒馆美化：读酒馆的主题颜色、字体、背景图 */
+function applyTheme() {
+    const R = document.documentElement;
+    if (SET.get().theme === 'plain') { delete R.dataset.st; R.dataset.theme = LS('theme') === 'dark' ? 'dark' : ''; return; }
+    try {
+        const pd = P.document; const cs = P.getComputedStyle(pd.documentElement); const v = n => cs.getPropertyValue(n).trim();
+        const body = v('--SmartThemeBodyColor') || 'rgb(220,220,210)';
+        const tint = v('--SmartThemeBlurTintColor') || 'rgba(23,23,23,1)';
+        const chat = v('--SmartThemeChatTintColor') || tint;
+        const mes = v('--SmartThemeBotMesBlurTintColor') || 'rgba(60,60,60,.3)';
+        const solid = (() => { const m = tint.match(/[\d.]+/g); return m && m.length >= 3 ? `rgb(${m[0]},${m[1]},${m[2]})` : tint; })();
+        let img = 'none';
+        for (const sel of ['#bg_custom', '#bg1']) { const el = pd.querySelector(sel); if (!el) continue; const bi = P.getComputedStyle(el).backgroundImage; if (bi && bi !== 'none') { img = bi; break; } }
+        const set = (k, val) => R.style.setProperty(k, val);
+        set('--st-body', body); set('--st-solid', solid); set('--st-mes', mes); set('--st-border', v('--SmartThemeBorderColor') || 'transparent');
+        set('--st-quote', v('--SmartThemeQuoteColor') || body); set('--st-em', v('--SmartThemeEmColor') || body);
+        set('--st-font', v('--mainFontFamily') || 'sans-serif');
+        set('--st-blur', (parseFloat(v('--blurStrength')) || 10) + 'px');
+        set('--st-bgimg', img !== 'none' ? `linear-gradient(${chat},${chat}), ${img.split(/,(?![^(]*\))/)[0]} center/cover no-repeat` : chat);
+        R.dataset.st = '1'; R.dataset.theme = '';
+        // 酒馆里加载的自定义字体也搬过来
+        if (!$('#st-fonts')) {
+            let css = '';
+            for (const sh of pd.styleSheets) { let rs; try { rs = sh.cssRules; } catch (e) { continue; } for (const r of rs) { if (r.type === 5) { css += r.cssText.replace(/url\((['"]?)(?!data:|https?:|\/)/g, `url($1${(sh.href || P.location.href).replace(/[^/]*$/, '')}`) + '\n'; } else if (r.type === 3 && /font/i.test(r.href || '')) css = `@import url("${r.styleSheet && r.styleSheet.href || r.href}");\n` + css; } }
+            const st = document.createElement('style'); st.id = 'st-fonts'; st.textContent = css; document.head.appendChild(st);
+        }
+    } catch (e) { delete R.dataset.st; }
+}
 
 /* ========== 本地数据库 ========== */
 const DB = {
@@ -452,7 +496,7 @@ function buildTask(text, c, u, n, pov) {
 }
 // 正文显示：把中文翻译变浅
 function fmtText(t) {
-    return esc(t).replace(/(["”」』])\s*(（[^（）\n]{1,400}）)/g, '$1<span class="tr">$2</span>').replace(/^(\s*（[^\n]{1,400}）\s*)$/gm, '<span class="tr">$1</span>');
+    return esc(t).replace(/(“[^”\n]{0,600}”|「[^」\n]{0,600}」|&quot;[^\n]{0,600}?&quot;)/g, '<span class="q">$1</span>').replace(/\*([^*\n]{1,300})\*/g, '<span class="em">$1</span>').replace(/(["”」』]|&quot;)(<\/span>)?\s*(（[^（）\n]{1,400}）)/g, '$1$2<span class="tr">$3</span>').replace(/^(\s*（[^\n]{1,400}）\s*)$/gm, '<span class="tr">$1</span>');
 }
 function cleanOut(t) {
     return String(t || '').replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').replace(/^[\s\S]*?<\/(think|thinking)>/i, '').replace(/^\s*```[\w-]*\n?|\n?```\s*$/g, '').trim();
@@ -837,7 +881,7 @@ ${s.mode === 'custom' ? `<div class="sec"><h2>自定义 API</h2><div class="box"
   ${sw('stream', s.stream, '边写边显示', '关掉后写完一次性出来')}
 </div><p class="hint">默认填的是你那个免费接口，每天大约 50 次。</p></div>` : ''}
 <div class="sec"><h2>写作规则</h2><div class="box"><button class="row" data-s="rules"><span class="t">每次生成都会带上的要求<small>${esc(clip(s.rules.replace(/\s+/g, ' '), 40))}</small></span></button>${s.rules !== DEF_RULES ? '<button class="row" data-s="rulesreset"><span class="t">恢复默认</span></button>' : ''}</div></div>
-<div class="sec"><h2>阅读</h2><div class="box">${sw('dark', document.documentElement.dataset.theme === 'dark', '夜间模式')}
+<div class="sec"><h2>阅读</h2><div class="box">${sw('stTheme', s.theme !== 'plain', '跟随酒馆美化', '颜色、字体、背景图都和酒馆一样')}${s.theme === 'plain' ? sw('dark', document.documentElement.dataset.theme === 'dark', '夜间模式') : ''}
   <div class="row"><span class="t">正文字号</span><div class="opts">${[15, 16.5, 18, 20].map(n => `<button class="opt ${+s.rs === n ? 'on' : ''}" data-rs="${n}">${n === 15 ? '小' : n === 16.5 ? '中' : n === 18 ? '大' : '特大'}</button>`).join('')}</div></div></div></div>
 <div class="sec"><h2>数据</h2><div class="box">
   <div class="row"><span class="t">${D.stories.length} 篇番外 · ${total.toLocaleString()} 字<small>${D.tpls.length} 个模板</small></span></div>
@@ -845,10 +889,11 @@ ${s.mode === 'custom' ? `<div class="sec"><h2>自定义 API</h2><div class="box"
   <button class="row" data-s="import"><span class="t" style="font-weight:700">从备份恢复</span></button>
   <button class="row" data-s="txtall"><span class="t" style="font-weight:700">导出全部番外为 txt</span></button>
 </div><p class="hint">番外存在这个浏览器里（和酒馆同一个），换设备不会同步。</p></div>
-<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.2.0 · 生成、存储你和角色的番外</small></span></div></div></div>`;
+<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.3.0 · 生成、存储你和角色的番外</small></span></div></div></div>`;
     pg.scrollTop = st;
     pg.onchange = e => {
         const k = e.target.dataset.sw; if (!k) return;
+        if (k === 'stTheme') { SET.set({ theme: e.target.checked ? 'st' : 'plain' }); applyTheme(); renderSet(); return; }
         if (k === 'dark') { const on = e.target.checked; document.documentElement.dataset.theme = on ? 'dark' : ''; LS('theme', on ? 'dark' : ''); }
         else { SET.set({ [k]: e.target.checked }); }
     };
@@ -922,11 +967,12 @@ async function importBackup() {
 /* ========== 启动 ========== */
 (async () => {
     applyRS();
+    applyTheme();
     try { await DB.open(); for (const k of ['stories', 'tpls']) D[k] = await DB.all(k); refreshST(); }
     catch (e) { document.body.innerHTML = '<p style="padding:40px;text-align:center">浏览器不支持本地存储，换个浏览器打开试试。</p>'; return; }
         $('#nav [data-tab=lib]').addEventListener('click', () => $('#nav [data-tab=lib] span').classList.remove('dotm'));
     switchTab(D.stories.length ? 'lib' : 'gen');
-    window.FW = { refresh: () => { refreshST(); render(); }, open: tab => { refreshST(); const g = G(); if (g.state !== 'run' && !g.cont) { const ck = curCharKey(); if (ck && charOf(ck)) g.charId = ck; const cu = D.users.find(u => u.name === curUserName()); if (cu) g.userId = cu.id; } if (tab) switchTab(tab); else render(); } };
+    window.FW = { refresh: () => { applyTheme(); refreshST(); render(); }, open: tab => { applyTheme(); refreshST(); const g = G(); if (g.state !== 'run' && !g.cont) { const ck = curCharKey(); if (ck && charOf(ck)) g.charId = ck; const cu = D.users.find(u => u.name === curUserName()); if (cu) g.userId = cu.id; } if (tab) switchTab(tab); else render(); } };
 })();
 </script>
 </body>
