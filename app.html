@@ -583,8 +583,18 @@ function buildTask(text, c, u, n, pov) {
 function fmtText(t) {
     return esc(String(t || '').replace(/<\/?(think|thinking|reasoning)>/gi, '')).replace(/(“[^”\n]{0,600}”|「[^」\n]{0,600}」|&quot;[^\n]{0,600}?&quot;)/g, '<span class="q">$1</span>').replace(/\*([^*\n]{1,300})\*/g, '<span class="em">$1</span>').replace(/(["”」』]|&quot;)(<\/span>)?\s*(（[^（）\n]{1,400}）)/g, '$1$2<span class="tr">$3</span>').replace(/^(\s*（[^\n]{1,400}）\s*)$/gm, '<span class="tr">$1</span>');
 }
+const COT_TAGS = 'think|thinking|reasoning|reason|cot|thought|thoughts|analysis|analyze|scratchpad|plan|planning|draft|reflection|inner|思考|思维|思维链|思考过程|分析|草稿|规划|内心独白|前置思考';
 function cleanOut(t) {
-    return String(t || '').replace(/<(think|thinking|reasoning)>[\s\S]*?<\/\1>/gi, '').replace(/<\/?(think|thinking|reasoning)>/gi, '').replace(/^[\s\S]*?<\/(think|thinking)>/i, '').replace(/^\s*```[\w-]*\n?|\n?```\s*$/g, '').trim();
+    let x = String(t || '');
+    // 有正文标签就只取正文
+    const m = x.match(/<(content|正文|story|output|番外)>([\s\S]*?)(<\/\1>|$)/i); if (m && m[2].trim().length > 50) x = m[2];
+    x = x.replace(new RegExp(`<(${COT_TAGS})(\\s[^>]*)?>[\\s\\S]*?<\\/\\1>`, 'gi'), '')       // 成对的思考块
+        .replace(new RegExp(`^[\\s\\S]*?<\\/(${COT_TAGS})>`, 'i'), '')                         // 只剩结尾标签：前面都是思考
+        .replace(new RegExp(`<\\/?(${COT_TAGS}|content|正文|story|output|番外)(\\s[^>]*)?>`, 'gi'), '') // 剩下的标签本身
+        .replace(/<!--[\s\S]*?-->/g, '')
+        .replace(/<details[^>]*>[\s\S]*?<\/details>/gi, '')
+        .replace(/^\s*```[\w-]*\n?|\n?```\s*$/g, '');
+    return x.trim();
 }
 // 流式生成：onText(全文) 每次有新字时调用
 async function callAI(messages, onText) {
@@ -628,12 +638,35 @@ async function callAI(messages, onText) {
     if (!out) throw new Error('模型没有返回正文（可能被拒了，或者字数上限太小被思考用完了）。换个模型或调大「最大回复长度」');
     return out;
 }
+/* 世界书：按角色记住选了哪些条目 */
+const wiSel = id => { try { return JSON.parse(localStorage.getItem('fw-wi-' + id) || '{}') || {}; } catch (e) { return {}; } };
+const setWiSel = (id, v) => localStorage.setItem('fw-wi-' + id, JSON.stringify(v));
+const wiCount = id => Object.values(wiSel(id)).reduce((n, a) => n + (Array.isArray(a) ? a.length : 0), 0);
+async function wiLoad(name) { try { const d = await ctx().loadWorldInfo(name); return d && d.entries ? Object.values(d.entries) : []; } catch (e) { return []; } }
+function wiBooks(c) {
+    const cx = ctx(); let all = []; try { all = cx.getWorldInfoNames ? cx.getWorldInfoNames() : []; } catch (e) { /* */ }
+    const own = c && c._ch ? (c._ch.data?.extensions?.world || '') : '';
+    const chat = (cx.chatMetadata || {}).world_info || '';
+    const glob = (() => { try { return (P.selected_world_info || cx.selected_world_info || []); } catch (e) { return []; } })();
+    const tag = n => [n === own ? '角色绑定' : '', n === chat ? '聊天绑定' : '', glob.includes && glob.includes(n) ? '全局开着' : ''].filter(Boolean).join(' · ');
+    return all.map(n => ({ name: n, tag: tag(n) })).sort((a, b) => !!b.tag - !!a.tag);
+}
+async function wiText(c) {
+    const sel = wiSel(c.id); const out = [];
+    for (const [book, uids] of Object.entries(sel)) {
+        if (!Array.isArray(uids) || !uids.length) continue;
+        const es = await wiLoad(book);
+        for (const e of es) if (uids.includes(e.uid) && String(e.content || '').trim()) out.push((e.comment ? `〔${e.comment}〕\n` : '') + String(e.content).trim());
+    }
+    return out.length ? `【世界书（这次番外要用到的设定）】\n${out.join('\n\n')}` : '';
+}
 // 酒馆模式：走酒馆当前连接的 API 和你的预设（generateQuietPrompt），不进聊天记录
 async function genST(o) {
     const c = ctx(); if (typeof c.generateQuietPrompt !== 'function') throw new Error('当前酒馆版本不支持后台生成');
     const s = SET.get(); const ch = o.c, u = o.u;
     const sub = t => String(t || '').replace(/\{\{char\}\}/gi, ch.name).replace(/\{\{user\}\}/gi, u.name);
-    const parts = ['[暂停角色扮演。以下是一个写作任务，不是剧情的下一条回复。不要续写聊天，不要输出状态栏、思考过程或任何说明。]', sub(s.rules || DEF_RULES)];
+    const parts = ['[暂停角色扮演。以下是一个写作任务，不是剧情的下一条回复。不要续写聊天，不要输出状态栏、思考过程、思维链或任何说明，只输出番外正文。]', sub(s.rules || DEF_RULES)];
+    const wi = await wiText(ch); if (wi) parts.push(sub(wi));
     if (ch.id !== curCharKey()) parts.push(`【注意：这次写的角色是「${ch.name}」，不是上面聊天里的角色。上面的聊天记录和角色设定都不要参考，以下面的资料为准。】\n【角色：${ch.name}】\n${sub(descOf(ch)) || '（没有设定）'}`);
     if (u.name !== curUserName()) parts.push(`【注意：这次的用户人设是「${u.name}」，以下面的资料为准。】\n${sub(u.desc) || '（没有设定）'}`);
     if (ch.recent) parts.push(`【主线剧情近况（番外不能和这些矛盾）】\n${sub(ch.recent)}`);
@@ -654,10 +687,12 @@ async function genST(o) {
 async function generate(o, onText) {
     if (SET.get().mode !== 'custom') { const t0 = Date.now(); const tm = setInterval(() => { S.gen.secs = Math.round((Date.now() - t0) / 1000); liveDraw(); }, 1000); try { const out = await genST(o); onText(out); return out; } finally { clearInterval(tm); } }
     const ch = o.c, u = o.u;
-    const msgs = o.story
+    const wi = await wiText(ch);
+    const msgs0 = o.story
         ? [{ role: 'system', content: buildSystem(ch, u) }, { role: 'user', content: buildTask(o.story.prompt || '写一篇番外', ch, u, o.story.words || o.words, o.story.pov || '') }, { role: 'assistant', content: o.story.text.slice(-6000) },
             { role: 'user', content: `接着上文继续写，紧接最后一句，不要重复前文，不要总结。再写不少于 ${o.words} 字。${o.dir ? '\n接下来的走向参考：' + o.dir.replace(/\{\{char\}\}/gi, ch.name).replace(/\{\{user\}\}/gi, u.name) : ''}\n直接输出续写的正文。` }]
         : [{ role: 'system', content: buildSystem(ch, u) }, { role: 'user', content: buildTask(o.text, ch, u, o.words) }];
+    const msgs = msgs0.map((m, k) => k === 0 && wi ? Object.assign({}, m, { content: m.content + '\n\n' + wi.replace(/\{\{char\}\}/gi, ch.name).replace(/\{\{user\}\}/gi, u.name) }) : m);
     return callAI(msgs, onText);
 }
 function themeOf(text) { const m = String(text).match(/【\s*番外主题\s*[:：]\s*([^】]+)】/) || String(text).match(/番外主题\s*[:：]\s*(.+)/); return m ? m[1].trim() : ''; }
@@ -832,7 +867,7 @@ function rdHead(x, c) {
 }
 const rdEnd = () => `<div class="rd-end rd-end-umb"><i></i>${DROP_SVG}<i></i></div><div class="rd-end rd-end-tree"></div>`;
 const fmtParas = t => {
-    const ls = String(t || '').replace(/<\/?(think|thinking|reasoning)>/gi, '').split(/\n+/).filter(l => l.trim());
+    const ls = String(t || '').replace(new RegExp(`<\\/?(${COT_TAGS})(\\s[^>]*)?>`, 'gi'), '').split(/\n+/).filter(l => l.trim());
     const ind = ls.filter(l => /^[\u3000 ]{2}/.test(l)).length > ls.length / 2;   // 大多数段落有首行缩进，就给第一段也补上
     return ls.map(l => `<p>${fmtText(ind && !/^[\u3000 ]{2}/.test(l) ? '\u3000\u3000' + l.trimStart() : l)}</p>`).join('');
 };
@@ -948,6 +983,8 @@ ${g.cont ? `<div class="sec" style="margin-top:6px"><div class="box"><div class=
   ${genRow('char', '角色', c ? esc(c.name) : '没有', c ? avHTML(c, 'av sm') : '')}
   ${genRow('user', '用户人设', u ? esc(u.name) : '没有', u ? avHTML(u, 'av sm') : '')}
   ${c && c.id !== curCharKey() ? genRow('recent', '主线近况', c.recent ? esc(clip(c.recent, 14)) : '可不填') : ''}
+  ${c ? genRow('wi', '世界书', wiCount(c.id) ? `已选 ${wiCount(c.id)} 条` : '不用') : ''}
+  <div class="row"><span class="t">跟随预设<small>${SET.get().mode !== 'custom' ? '用酒馆现在连着的 API 和预设' : '关着：用设置里的自定义 API'}</small></span><label class="sw"><input type="checkbox" data-preset="1" ${SET.get().mode !== 'custom' ? 'checked' : ''}><i></i></label></div>
 </div></div>
 <div class="sec"><div class="box">
   ${genRow('text', g.cont ? '续写走向' : '番外指令', g.cont ? (g.text && g.text !== g.cont.prompt ? esc(clip(g.text.replace(/\s+/g, ' '), 14)) : '不写') : tp ? esc(tp.name) : g.text.trim() ? esc(clip(themeOf(g.text) || g.text.replace(/\s+/g, ' '), 14)) : '还没写')}
@@ -959,18 +996,20 @@ ${g.cont ? `<div class="sec" style="margin-top:6px"><div class="box"><div class=
   <p class="hint">${!c ? '酒馆里还没有角色。' : !u ? '酒馆里还没有用户人设。' : (c.id === curCharKey() ? '是当前聊天的角色，会参考你们的聊天记录。' : '不是当前聊天的角色，只用角色卡资料。') + '写完自动存到「番外」。'}</p></div>`;
     pg.scrollTop = st;
     pg.onclick = onGenClick;
+    pg.onchange = e => { if (e.target.dataset.preset) { const on = e.target.checked; if (!on && !SET.get().key && !/netlify|localhost|127\.0/.test(SET.get().url || '')) toast('自定义 API 还没填好，去「设置」里填'); SET.set({ mode: on ? 'st' : 'custom' }); renderGen(); try { renderSet(); } catch (er) { /* */ } } };
 }
 // 每一项点进去是一个新页面
 function subPage(kind) {
     const g = G(); const c = charOf(g.charId), u = userOf(g.userId);
-    const T = { char: '选角色', user: '选用户人设', recent: '主线近况', text: g.cont ? '续写走向' : '番外指令', words: '字数', pov: '视角', bi: '双语对白' }[kind];
+    const T = { wi: '世界书', char: '选角色', user: '选用户人设', recent: '主线近况', text: g.cont ? '续写走向' : '番外指令', words: '字数', pov: '视角', bi: '双语对白' }[kind];
     const L = fullLayer('sub-' + kind);
     const done = () => { renderGen(); };
     const back = () => { if (L._save) L._save(); closeLayer(L); done(); };
     L._onClose = () => { if (L._save) L._save(); done(); };
     const check = on => on ? `<span class="v" style="color:var(--ink);font-weight:800">✓</span>` : '';
+    let T2 = '';
     const draw = () => {
-        let body = '', right = '';
+        let body = '', right = ''; T2 = '';
         if (kind === 'char') body = `<div class="sec" style="margin-top:4px"><div class="box">${D.chars.map(x => `<button class="row" data-v="${esc(x.id)}">${avHTML(x)}<span class="t">${esc(x.name)}${x.id === curCharKey() ? ' <small style="display:inline">· 当前聊天</small>' : ''}<small>${esc(clip(descOf(x).replace(/\s+/g, ' ') || '没有设定', 30))}</small></span>${check(x.id === g.charId)}</button>`).join('')}</div></div>`;
         else if (kind === 'user') body = `<div class="sec" style="margin-top:4px"><div class="box">${D.users.map(x => `<button class="row" data-v="${esc(x.id)}">${avHTML(x)}<span class="t">${esc(x.name)}${x.name === curUserName() ? ' <small style="display:inline">· 当前</small>' : ''}<small>${esc(clip((x.desc || '没有设定').replace(/\s+/g, ' '), 30))}</small></span>${check(x.id === g.userId)}</button>`).join('')}</div></div>`;
         else if (kind === 'recent') { body = `<div class="sec" style="margin-top:4px"><textarea id="sv" style="min-height:40vh" placeholder="${esc(c.name)}不是当前聊天的角色。写一下你们主线剧情到哪了，比如：已经在一起半年，刚吵完架和好……">${esc(c.recent || '')}</textarea><p class="hint">每个角色单独记住。</p></div>`; L._save = () => { const v = $('#sv', L).value.trim(); localStorage.setItem('fw-recent-' + c.id, v); c.recent = v; }; }
@@ -982,6 +1021,15 @@ function subPage(kind) {
         }
         else if (kind === 'words') body = `<div class="sec" style="margin-top:4px"><div class="box">${WORDS.map(n => `<button class="row" data-v="${n}"><span class="t">${n.toLocaleString()} 字</span>${check(n === g.words)}</button>`).join('')}<button class="row" data-a="wc"><span class="t">自定义</span>${WORDS.includes(g.words) ? '' : `<span class="v">${g.words.toLocaleString()} 字</span>`}${check(!WORDS.includes(g.words))}</button></div></div>`;
         else if (kind === 'pov') body = `<div class="sec" style="margin-top:4px"><div class="box">${POVS.map(([k, l]) => `<button class="row" data-v="${k}"><span class="t">${k === 'char' ? esc(c.name) + '的视角' : k === 'user' ? esc(u.name) + '的视角' : l}<small>${{ '': '按指令来，没写就让模型决定', char: `第一人称，“我”是${esc(c.name)}`, user: `第一人称，“我”是${esc(u.name)}`, third: '用名字称呼两个人，能写两个人的心理' }[k]}</small></span>${check((g.pov || '') === k)}</button>`).join('')}</div></div>`;
+        else if (kind === 'wi') {
+            const sel = wiSel(c.id); const books = wiBooks(c);
+            if (L._open && L._es) {
+                const bk = L._open, es = L._es, on = sel[bk] || [];
+                body = `<div class="sec" style="margin-top:4px"><h2>${esc(bk)}</h2><div class="opts" style="margin-bottom:8px"><button class="opt" data-a="wiall">全选</button><button class="opt" data-a="winone">全不选</button><button class="opt" data-a="wiconst">只选常驻（蓝灯）</button></div><div class="box">${es.length ? es.map(e => `<button class="row" data-wu="${e.uid}"><span class="t">${esc(e.comment || (Array.isArray(e.key) ? e.key.join('、') : '') || '条目 ' + e.uid)}${e.constant ? ' <small style="display:inline">· 常驻</small>' : ''}${e.disable ? ' <small style="display:inline">· 酒馆里关着</small>' : ''}<small>${esc(clip(String(e.content || '').replace(/\s+/g, ' '), 40) || '（空）')}</small></span>${check(on.includes(e.uid))}</button>`).join('') : '<div class="row"><span class="t" style="color:var(--sub)">这本世界书是空的</span></div>'}</div><p class="hint" style="padding:8px 20px">勾上的条目会原样放进这次番外的设定里，按角色记住。</p></div>`;
+                T2 = bk;
+            } else body = `<div class="sec" style="margin-top:4px"><div class="box">${books.length ? books.map(b => `<button class="row" data-wb="${esc(b.name)}"><span class="t">${esc(b.name)}<small>${esc(b.tag || '')}</small></span>${(sel[b.name] || []).length ? `<span class="v">${(sel[b.name] || []).length} 条</span>` : ''}<span class="chev">${ICON.go}</span></button>`).join('') : '<div class="row"><span class="t" style="color:var(--sub)">酒馆里还没有世界书</span></div>'}</div>
+<p class="hint" style="padding:8px 20px">点进一本，勾这次要用的条目。${c.id === curCharKey() && SET.get().mode !== 'custom' ? '当前聊天的角色跟随预设时，酒馆自己开着的世界书也会照常起作用。' : ''}</p></div>`;
+        }
         else if (kind === 'bi') {
             const b = biOf(c.id);
             body = `<div class="sec" style="margin-top:4px"><h2>${esc(c.name)}说的语言</h2><div class="box"><button class="row" data-v=""><span class="t">关</span>${check(!b)}</button>${LANGS.map(l => `<button class="row" data-v="${l}"><span class="t">${l}</span>${check(b && b.lang === l)}</button>`).join('')}<button class="row" data-a="blc"><span class="t">其他语言</span>${b && !LANGS.includes(b.lang) ? `<span class="v">${esc(b.lang)}</span>` : ''}${check(b && !LANGS.includes(b.lang))}</button></div></div>
@@ -989,12 +1037,22 @@ ${b ? `<div class="sec"><h2>谁说外语</h2><div class="box"><button class="row
 <div class="sec"><h2>翻译放哪</h2><div class="box"><button class="row" data-bf="paren"><span class="t">跟在台词后面<small>“Hello.”（你好。）</small></span>${check(b.fmt === 'paren')}</button><button class="row" data-bf="line"><span class="t">另起一行<small>台词一行，下一行是（翻译）</small></span>${check(b.fmt === 'line')}</button></div></div>` : ''}
 <p class="hint" style="padding:8px 20px">按角色记住，下次不用再选。</p>`;
         }
-        L.innerHTML = `<div class="fh"><button class="ib" data-a="back">${ICON.back}</button><b>${T}</b>${right || '<span style="width:34px"></span>'}</div><div class="fb">${body}<div style="height:30px"></div></div>`;
+        L.innerHTML = `<div class="fh"><button class="ib" data-a="back">${ICON.back}</button><b>${esc(T2 || T)}</b>${right || '<span style="width:34px"></span>'}</div><div class="fb">${body}<div style="height:30px"></div></div>`;
     };
     draw();
     L.onclick = async e => {
-        const t = e.target.closest('[data-a],[data-v],[data-tpl],[data-bw],[data-bf]'); if (!t) return; const d = t.dataset;
-        if (d.a === 'back') return back();
+        const t = e.target.closest('[data-a],[data-v],[data-tpl],[data-bw],[data-bf],[data-wb],[data-wu]'); if (!t) return; const d = t.dataset;
+        if (d.a === 'back') { if (kind === 'wi' && L._open) { L._open = null; L._es = null; return draw(); } return back(); }
+        if (d.wb) { L._open = d.wb; L._es = await wiLoad(d.wb); return draw(); }
+        if (d.wu !== undefined || ['wiall', 'winone', 'wiconst'].includes(d.a)) {
+            const sel = wiSel(c.id); let on = sel[L._open] || [];
+            if (d.wu !== undefined) { const u2 = isNaN(+d.wu) ? d.wu : +d.wu; on = on.includes(u2) ? on.filter(x => x !== u2) : on.concat(u2); }
+            else if (d.a === 'wiall') on = L._es.map(e => e.uid);
+            else if (d.a === 'winone') on = [];
+            else on = L._es.filter(e => e.constant).map(e => e.uid);
+            if (on.length) sel[L._open] = on; else delete sel[L._open];
+            setWiSel(c.id, sel); const fb = $('.fb', L); const st = fb.scrollTop; draw(); $('.fb', L).scrollTop = st; return;
+        }
         if (d.v !== undefined) {
             if (kind === 'char') { g.charId = d.v; LS('char', d.v); }
             else if (kind === 'user') { g.userId = d.v; LS('user', d.v); }
@@ -1189,7 +1247,7 @@ ${s.mode === 'custom' ? `<div class="sec"><h2>自定义 API</h2><div class="box"
   <button class="row" data-s="import"><span class="t" style="font-weight:700">从备份恢复</span></button>
   <button class="row" data-s="txtall"><span class="t" style="font-weight:700">导出全部番外为 txt</span></button>
 </div><p class="hint">番外存在这个浏览器里（和酒馆同一个），换设备不会同步。</p></div>
-<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.7.3 · 生成、存储你和角色的番外</small></span></div></div></div>`;
+<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.8.0 · 生成、存储你和角色的番外</small></span></div></div></div>`;
     pg.scrollTop = st;
     pg.onchange = e => {
         const k = e.target.dataset.sw; if (!k) return;
@@ -1270,7 +1328,7 @@ async function importBackup() {
     applyRS();
     applyTheme();
     try { await DB.open(); for (const k of ['stories', 'tpls']) D[k] = await DB.all(k); refreshST();
-        for (const x of D.stories) { if (/<\/?(think|thinking|reasoning)>/i.test(x.text || '')) { x.text = x.text.replace(/<\/?(think|thinking|reasoning)>/gi, ''); save('stories', x); } } }
+        for (const x of D.stories) { const t2 = cleanOut(x.text || ''); if (t2 && t2 !== x.text) { x.text = t2; save('stories', x); } } }
     catch (e) { document.body.innerHTML = '<p style="padding:40px;text-align:center">浏览器不支持本地存储，换个浏览器打开试试。</p>'; return; }
         $('#nav [data-tab=lib]').addEventListener('click', () => $('#nav [data-tab=lib] span').classList.remove('dotm'));
     switchTab(D.stories.length ? 'lib' : 'gen');
