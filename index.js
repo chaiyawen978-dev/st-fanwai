@@ -1,7 +1,7 @@
 // 番外 · 酒馆版：生成、存储你和角色的番外（界面在 app.html，用 iframe 打开，样式不受酒馆主题影响）
 (function () {
 'use strict';
-const VER = '1.5.0';
+const VER = '1.6.0';
 const BASE = (() => {
     const t = [...document.querySelectorAll('script[src*="st-fanwai"],link[href*="st-fanwai"]')].map(x => x.src || x.href)[0] || (document.currentScript && document.currentScript.src);
     return t ? t.replace(/[^/]*(\?.*)?$/, '') : '/scripts/extensions/third-party/st-fanwai/';
@@ -25,7 +25,8 @@ function mount() {
 function fw() { try { return frame && frame.contentWindow && frame.contentWindow.FW; } catch (e) { return null; } }
 function open(tab) {
     mount();
-    hideBall();
+    wrap.classList.remove('mini'); mode = 'full'; clearInterval(timer);
+    const f0 = fw(); seenDone = f0 ? f0.state().done : 0;
     wrap.style.display = 'block';
     document.documentElement.style.overflow = 'hidden';
     const go = () => { const f = fw(); if (f) f.open(tab); };
@@ -34,102 +35,94 @@ function open(tab) {
 }
 function hideApp() {
     if (!wrap) return;
-    wrap.style.display = 'none';
+    wrap.style.display = 'none'; mode = 'off';
     document.documentElement.style.overflow = '';
     if (armed) { armed = false; try { if (history.state && history.state.fanwai) history.back(); } catch (e) { /* */ } }
 }
-function close() { hideApp(); hideBall(); }
+function close() { hideApp(); if (wrap) wrap.classList.remove('mini'); mode = 'off'; clearInterval(timer); }
 
-/* ---------- 小窗：缩成悬浮球，边玩边等；点一下回来，长按关掉 ---------- */
-function ballCSS() {
-    if (document.getElementById('fanwai-ball-css')) return;
-    const st = document.createElement('style'); st.id = 'fanwai-ball-css';
+/* ---------- 小窗：缩成顶部的小窗口，边玩边等；点放大回全屏，长按顶条关掉 ---------- */
+let mode = 'off'; // off | full | mini
+function miniCSS() {
+    if (document.getElementById('fanwai-mini-css')) return;
+    const st = document.createElement('style'); st.id = 'fanwai-mini-css';
     st.textContent = `
-#fanwai-ball{position:fixed;z-index:2147482999;right:12px;top:30%;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:26px;
-background:var(--SmartThemeBlurTintColor,rgba(20,20,20,.9));color:var(--SmartThemeBodyColor,#eee);border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.15));
-box-shadow:0 4px 18px rgba(0,0,0,.35);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);touch-action:none;user-select:none;-webkit-user-select:none;cursor:pointer;max-width:72vw;transition:transform .15s}
-#fanwai-ball .fb-ic{width:34px;height:34px;border-radius:50%;flex:none;display:flex;align-items:center;justify-content:center;background:var(--SmartThemeBodyColor,#eee);color:var(--SmartThemeBlurTintColor,#111);font-size:15px}
-#fanwai-ball .fb-t{font-size:13px;line-height:1.3;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-#fanwai-ball .fb-t small{display:block;opacity:.65;font-size:11px}
-#fanwai-ball.run .fb-ic{animation:fanwaiSpin 1.6s linear infinite}
-#fanwai-ball.done .fb-ic{background:var(--SmartThemeQuoteColor,#e18a24);color:#fff}
-#fanwai-ball.err .fb-ic{background:#d33b2f;color:#fff}
-#fanwai-ball.press{transform:scale(.92)}
-#fanwai-ball.mini{padding:6px}
-#fanwai-ball.mini .fb-t{display:none}
-@keyframes fanwaiSpin{to{transform:rotate(360deg)}}`;
+#fanwai-st .fw-bar{display:none}
+#fanwai-st.mini{inset:auto!important;left:8px!important;right:8px!important;top:var(--fw-top,50px)!important;bottom:auto!important;height:var(--fw-h,46dvh)!important;border-radius:16px;overflow:hidden;
+box-shadow:0 10px 34px rgba(0,0,0,.45);border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.15));display:flex!important;flex-direction:column}
+#fanwai-st.mini .fw-bar{display:flex;align-items:center;gap:8px;height:34px;flex:none;padding:0 6px 0 12px;background:var(--SmartThemeBlurTintColor,#181818);color:var(--SmartThemeBodyColor,#ddd);
+touch-action:none;user-select:none;-webkit-user-select:none;font-size:13px;border-bottom:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.1))}
+#fanwai-st.mini .fw-bar .fw-grip{width:28px;height:4px;border-radius:2px;background:currentColor;opacity:.35;flex:none}
+#fanwai-st.mini .fw-bar .fw-tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
+#fanwai-st.mini .fw-bar .fw-b{width:30px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:8px;opacity:.8;cursor:pointer}
+#fanwai-st.mini .fw-bar.press{opacity:.6}
+#fanwai-st.mini iframe{flex:1;height:auto!important;min-height:0}
+#fanwai-st.mini .fw-rs{position:absolute;left:50%;bottom:0;width:60px;height:14px;margin-left:-30px;touch-action:none;cursor:ns-resize;display:flex;align-items:center;justify-content:center}
+#fanwai-st.mini .fw-rs:after{content:"";width:36px;height:4px;border-radius:2px;background:var(--SmartThemeBodyColor,#ddd);opacity:.4}
+#fanwai-st:not(.mini) .fw-rs{display:none}`;
     document.head.appendChild(st);
 }
+function buildBar() {
+    if (wrap.querySelector('.fw-bar')) return;
+    const bar = document.createElement('div'); bar.className = 'fw-bar';
+    bar.innerHTML = '<span class="fw-grip"></span><span class="fw-tt">番外</span><span class="fw-b" data-fw="full" title="全屏"><i class="fa-solid fa-expand"></i></span><span class="fw-b" data-fw="close" title="关闭"><i class="fa-solid fa-xmark"></i></span>';
+    wrap.insertBefore(bar, frame);
+    const rs = document.createElement('div'); rs.className = 'fw-rs'; wrap.appendChild(rs);
+    // 顶条：拖动上下移动，长按关掉
+    let down = false, moved = false, longed = false, sy = 0, st0 = 0, lp = 0;
+    bar.addEventListener('pointerdown', e => {
+        const b = e.target.closest('[data-fw]');
+        if (b) { e.stopPropagation(); return; }
+        down = true; moved = false; longed = false; sy = e.clientY; st0 = wrap.getBoundingClientRect().top;
+        bar.classList.add('press'); try { bar.setPointerCapture(e.pointerId); } catch (er) { /* */ }
+        lp = setTimeout(() => { if (!moved) { longed = true; bar.classList.remove('press'); close(); try { toastr.info('番外小窗已关，顶栏羽毛图标能再打开', '', { timeOut: 2200 }); } catch (er) { /* */ } } }, 600);
+    });
+    bar.addEventListener('pointermove', e => {
+        if (!down) return; const dy = e.clientY - sy;
+        if (!moved && Math.abs(dy) > 6) { moved = true; clearTimeout(lp); }
+        if (moved) { const t = Math.max(0, Math.min(innerHeight - 80, st0 + dy)); wrap.style.setProperty('--fw-top', t + 'px'); }
+    });
+    const up = () => { if (!down) return; down = false; clearTimeout(lp); bar.classList.remove('press'); if (moved) savePos(); };
+    bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
+    bar.addEventListener('click', e => { const b = e.target.closest('[data-fw]'); if (!b) return; if (b.dataset.fw === 'full') open(); else close(); });
+    bar.addEventListener('contextmenu', e => e.preventDefault());
+    // 底边：拖动改高度
+    let rd = false, ry = 0, h0 = 0;
+    rs.addEventListener('pointerdown', e => { rd = true; ry = e.clientY; h0 = wrap.getBoundingClientRect().height; try { rs.setPointerCapture(e.pointerId); } catch (er) { /* */ } e.stopPropagation(); });
+    rs.addEventListener('pointermove', e => { if (!rd) return; const h = Math.max(160, Math.min(innerHeight - 40, h0 + e.clientY - ry)); wrap.style.setProperty('--fw-h', h + 'px'); });
+    const rup = () => { if (rd) { rd = false; savePos(); } };
+    rs.addEventListener('pointerup', rup); rs.addEventListener('pointercancel', rup);
+}
+function savePos() { try { localStorage.setItem('fanwai-mini-pos', JSON.stringify({ top: wrap.style.getPropertyValue('--fw-top'), h: wrap.style.getPropertyValue('--fw-h') })); } catch (e) { /* */ } }
 function minimize() {
     if (!wrap) return;
-    hideApp();
-    showBall();
-}
-function showBall() {
-    ballCSS();
-    if (!ball) {
-        ball = document.createElement('div');
-        ball.id = 'fanwai-ball';
-        ball.innerHTML = '<div class="fb-ic"><i class="fa-solid fa-feather-pointed"></i></div><div class="fb-t"></div>';
-        document.body.appendChild(ball);
-        let pos = null; try { pos = JSON.parse(localStorage.getItem('fanwai-ball-pos') || 'null'); } catch (e) { /* */ }
-        if (pos && pos.y < innerHeight - 40) { ball.style.left = Math.min(pos.x, innerWidth - 60) + 'px'; ball.style.top = pos.y + 'px'; ball.style.right = 'auto'; } else { ball.style.right = '12px'; ball.style.top = Math.round(innerHeight * 0.38) + 'px'; }
-        bindBall();
+    miniCSS(); buildBar();
+    document.documentElement.style.overflow = '';
+    if (!wrap.style.getPropertyValue('--fw-top')) {
+        let pos = null; try { pos = JSON.parse(localStorage.getItem('fanwai-mini-pos') || 'null'); } catch (e) { /* */ }
+        const tb = document.getElementById('top-bar') || document.getElementById('top-settings-holder');
+        wrap.style.setProperty('--fw-top', (pos && pos.top) || ((tb ? tb.getBoundingClientRect().bottom : 0) + 6) + 'px');
+        wrap.style.setProperty('--fw-h', (pos && pos.h) || '46dvh');
     }
-    ball.style.display = 'flex';
-    const f = fw(); seenDone = f ? f.state().done : 0;
+    wrap.classList.add('mini'); wrap.style.display = 'flex'; mode = 'mini';
     tick(); clearInterval(timer); timer = setInterval(tick, 1000);
 }
-function hideBall() { if (ball) ball.style.display = 'none'; clearInterval(timer); }
 function tick() {
-    if (!ball) return;
+    if (mode !== 'mini') return clearInterval(timer);
     const f = fw(); const s = f ? f.state() : { state: 'idle' };
-    let cls = '', t = '番外<small>点一下回来，长按关掉</small>';
-    if (s.state === 'run') { cls = 'run'; t = `正在写 ${s.secs ? s.secs + ' 秒' : ''}<small>${s.words ? s.words + ' 字 · ' : ''}${esc(s.title)}</small>`; }
-    else if (s.done && s.done !== seenDone) { cls = 'done'; t = '写好了<small>点一下看</small>'; }
-    else if (s.state === 'err') { cls = 'err'; t = '没写成<small>点一下看看</small>'; }
-    else if (!s.title) cls = 'mini';
-    ball.className = cls;
-    const el = ball.querySelector('.fb-t'); if (el.innerHTML !== t) el.innerHTML = t;
+    let t = '番外 · 长按这条关掉';
+    if (s.state === 'run') t = `正在写 ${s.secs ? s.secs + ' 秒' : ''}${s.words ? ' · ' + s.words + ' 字' : ''}`;
+    else if (s.done && s.done !== seenDone) t = '写好了';
+    else if (s.state === 'err') t = '没写成';
+    const el = wrap.querySelector('.fw-tt'); if (el && el.textContent !== t) el.textContent = t;
 }
-function esc(x) { return String(x || '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c])).slice(0, 40); }
-function bindBall() {
-    let sx = 0, sy = 0, ox = 0, oy = 0, moved = false, lp = 0, down = false, longed = false;
-    ball.addEventListener('pointerdown', e => {
-        down = true; moved = false; longed = false; sx = e.clientX; sy = e.clientY;
-        const r = ball.getBoundingClientRect(); ox = r.left; oy = r.top;
-        ball.classList.add('press'); try { ball.setPointerCapture(e.pointerId); } catch (er) { /* */ }
-        lp = setTimeout(() => { if (!moved) { longed = true; ball.classList.remove('press'); hideBall(); toastr && toastr.info && toastr.info('番外小窗已关，在魔杖菜单或顶栏里能再打开', '', { timeOut: 2500 }); } }, 650);
-        e.preventDefault(); e.stopPropagation();
-    });
-    ball.addEventListener('pointermove', e => {
-        if (!down) return;
-        const dx = e.clientX - sx, dy = e.clientY - sy;
-        if (!moved && Math.hypot(dx, dy) > 6) { moved = true; clearTimeout(lp); }
-        if (moved) {
-            const w = ball.offsetWidth, h = ball.offsetHeight;
-            ball.style.left = Math.max(4, Math.min(innerWidth - w - 4, ox + dx)) + 'px';
-            ball.style.top = Math.max(4, Math.min(innerHeight - h - 4, oy + dy)) + 'px';
-            ball.style.right = 'auto';
-        }
-    });
-    const up = e => {
-        if (!down) return; down = false; clearTimeout(lp); ball.classList.remove('press');
-        if (moved) { try { localStorage.setItem('fanwai-ball-pos', JSON.stringify({ x: parseInt(ball.style.left), y: parseInt(ball.style.top) })); } catch (er) { /* */ } }
-        else if (!longed) open();
-        e.stopPropagation();
-    };
-    ball.addEventListener('pointerup', up);
-    ball.addEventListener('pointercancel', () => { down = false; clearTimeout(lp); ball.classList.remove('press'); });
-    ball.addEventListener('click', e => e.stopPropagation());
-    ball.addEventListener('contextmenu', e => e.preventDefault());
-}
+function hideBall() { /* 旧版悬浮球已去掉 */ }
 
 window.addEventListener('popstate', () => {
-    if (!armed || !isOpen()) return;
-    armed = false; wrap.style.display = 'none'; document.documentElement.style.overflow = '';
-    // 用返回键退出时，如果还在写就留个小窗
-    const f = fw(); if (f && f.state().state === 'run') showBall();
+    if (!armed || !isOpen() || mode === 'mini') return;
+    armed = false; document.documentElement.style.overflow = '';
+    // 用返回键退出时，如果还在写就变成小窗，否则关掉
+    const f = fw(); if (f && f.state().state === 'run') minimize(); else { wrap.style.display = 'none'; mode = 'off'; }
 });
 
 /* ---------- 入口：魔杖菜单、顶栏、扩展设置 ---------- */
@@ -156,7 +149,7 @@ function addSettingsPanel() {
     const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings'); if (!host) return;
     const box = document.createElement('div');
     box.id = 'fanwai-settings'; box.className = 'inline-drawer';
-    box.innerHTML = '<div class="inline-drawer-toggle inline-drawer-header"><b>番外</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p style="margin:6px 0">生成、存储你和角色的番外。顶栏的羽毛图标、魔杖菜单都能打开；里面点小窗按钮可以缩成悬浮球，边玩边等，长按悬浮球关掉。</p><div class="menu_button" style="display:inline-flex" data-o="">打开番外</div> <div class="menu_button" style="display:inline-flex" data-o="gen">写番外</div></div>';
+    box.innerHTML = '<div class="inline-drawer-toggle inline-drawer-header"><b>番外</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p style="margin:6px 0">生成、存储你和角色的番外。顶栏的羽毛图标、魔杖菜单都能打开；里面点小窗按钮可以缩成顶部小窗，边玩边等，长按小窗顶条关掉。</p><div class="menu_button" style="display:inline-flex" data-o="">打开番外</div> <div class="menu_button" style="display:inline-flex" data-o="gen">写番外</div></div>';
     box.querySelectorAll('[data-o]').forEach(b => b.addEventListener('click', () => open(b.dataset.o || undefined)));
     host.appendChild(box);
 }
