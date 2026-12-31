@@ -1,0 +1,12 @@
+{
+    "display_name": "番外",
+    "loading_order": 45,
+    "requires": [],
+    "optional": [],
+    "js": "index.js",
+    "css": "style.css",
+    "author": "chaiyawen978-dev",
+    "version": "1.0.0",
+    "homePage": "https://github.com/chaiyawen978-dev/st-fanwai",
+    "auto_update": true
+}
