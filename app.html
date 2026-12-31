@@ -176,7 +176,9 @@ html .rd.rd{background:var(--rbg)!important;color:var(--rink)}
 .rd .fh{top:0}.rd .ff{bottom:0}
 .rd:not(.bars) .fh{opacity:0;transform:translateY(-100%);pointer-events:none}
 .rd:not(.bars) .ff{opacity:0;transform:translateY(100%);pointer-events:none}
-.rd .fb{padding:var(--safe-t) 0 calc(var(--safe-b) + 70px)}
+.rd .fb{padding:0 0 calc(var(--safe-b) + 70px)}
+.rd .rtop{flex:none;padding-top:var(--safe-t);position:relative;z-index:2;background:var(--rbg)}
+.rd .rtop .yrs{margin-bottom:2px}
 .rd .ib{background:color-mix(in srgb,var(--rink) 8%,transparent);color:var(--rink)}
 .rd .ff button{color:var(--rink)}.rd .ff button.dng{color:var(--red)}
 /* 顶栏（一把伞 #yu-hd） */
@@ -195,17 +197,17 @@ html .rd.rd{background:var(--rbg)!important;color:var(--rink)}
 .rd .rh{padding:4px 14px 0}
 .rd .rh .m{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:11px;color:var(--rmeta);letter-spacing:.04em;margin:0}
 /* 正文（楼层 .mes_text） */
-html .rd .rt{background:none!important;border:0!important;margin:0!important;padding:6px 14px 0!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;white-space:normal;font-family:var(--rfont)!important;font-size:var(--rfs)!important;line-height:var(--rlh)!important;letter-spacing:var(--rls);color:var(--rtc)}
+html .rd .rt{background:none!important;border:0!important;margin:0!important;padding:6px 14px 0!important;-webkit-backdrop-filter:none!important;backdrop-filter:none!important;white-space:normal;font-family:var(--rfont)!important;font-weight:var(--rfw,400);font-size:var(--rfs)!important;line-height:var(--rlh)!important;letter-spacing:var(--rls);color:var(--rtc)}
 .rd .rt p{margin:0 0 var(--rgap);white-space:pre-wrap;word-break:break-word}
 .rd .rt p:last-child{margin-bottom:0}
-html .rd .rt .q{color:var(--rq)!important;-webkit-box-decoration-break:clone;box-decoration-break:clone}
+html .rd .rt :is(.q,.tr){color:var(--rq)!important;font-size:inherit!important;opacity:1!important;-webkit-box-decoration-break:clone;box-decoration-break:clone}
 html .rd .rt .em{color:var(--rem)!important;font-style:italic}
-.rd.ul-line .rt .q{text-decoration:underline solid var(--ulc);text-decoration-thickness:var(--ulw);text-underline-offset:.32em}
-.rd.ul-wave .rt .q{text-decoration:underline wavy var(--ulc);text-decoration-thickness:var(--ulw);text-underline-offset:.3em}
-.rd.ul-dash .rt .q{text-decoration:underline dashed var(--ulc);text-decoration-thickness:var(--ulw);text-underline-offset:.32em}
-.rd.ul-dot .rt .q{text-decoration:underline dotted var(--ulc);text-decoration-thickness:var(--ulw);text-underline-offset:.32em}
-.rd.ul-hl .rt .q{background:linear-gradient(to bottom,transparent 58%,color-mix(in srgb,var(--ulc) 55%,transparent) 58%,color-mix(in srgb,var(--ulc) 55%,transparent) 92%,transparent 92%);padding:0 1px}
-.rd .rt .tr{opacity:.7}
+.rd.ul-line .rt :is(.q,.tr){text-decoration:underline solid var(--ulc);text-decoration-thickness:var(--ulw);text-underline-offset:.32em}
+.rd.ul-wave .rt :is(.q,.tr){text-decoration:underline wavy var(--ulc);text-decoration-thickness:var(--ulw);text-underline-offset:.3em}
+.rd.ul-dash .rt :is(.q,.tr){text-decoration:underline dashed var(--ulc);text-decoration-thickness:var(--ulw);text-underline-offset:.32em}
+.rd.ul-dot .rt :is(.q,.tr){text-decoration:underline dotted var(--ulc);text-decoration-thickness:var(--ulw);text-underline-offset:.32em}
+.rd.ul-hl .rt :is(.q,.tr){background:linear-gradient(to bottom,transparent 58%,color-mix(in srgb,var(--ulc) 55%,transparent) 58%,color-mix(in srgb,var(--ulc) 55%,transparent) 92%,transparent 92%);padding:0 1px}
+.rd .rt .tr{opacity:1}
 #writing.rd .fb{padding-top:calc(var(--safe-t) + 56px)}
 #writing.rd .rh h2{font-size:19px;color:var(--rink)}
 .rd-end,.rd-rain,.rd-forest{display:none}
@@ -756,23 +758,38 @@ const RD_C = {
 };
 const RD_MODES = st => st === 'tree' ? [['day', '日间'], ['night', '夜间'], ['tree', '圣诞树']] : st === 'st' ? [['st', '跟随酒馆']] : [['day', '日间'], ['night', '夜间']];
 const pLS = k => { try { return JSON.parse(P.localStorage.getItem(k) || 'null'); } catch (e) { try { return JSON.parse(localStorage.getItem(k) || 'null'); } catch (er) { return null; } } };
+// 酒馆聊天里正文真正显示出来的样子（字体、粗细、字号、行距、字间距、段距），直接量出来
+function chatLook() {
+    try {
+        const d = P.document; const el = d.querySelector('#chat .mes:not([is_user="true"]) .mes_text p') || d.querySelector('#chat .mes .mes_text p') || d.querySelector('#chat .mes .mes_text');
+        if (!el) return null;
+        const cs = P.getComputedStyle(el), fs = parseFloat(cs.fontSize) || 15;
+        const lh = cs.lineHeight === 'normal' ? 1.5 : (parseFloat(cs.lineHeight) || fs * 1.6) / fs;
+        const ls = cs.letterSpacing === 'normal' ? 0 : (parseFloat(cs.letterSpacing) || 0) / fs;
+        const gap = (parseFloat(cs.marginBottom) || 0) / fs;
+        return { family: cs.fontFamily, weight: cs.fontWeight, fs: Math.round(fs * 2) / 2, lh: Math.round(lh * 100) / 100, ls: Math.round(ls * 100) / 100, gap: Math.round(gap * 100) / 100 };
+    } catch (e) { return null; }
+}
 function rdImport(st) {
-    const base = { mode: 'day', font: 'sans', ff: '', fs: 15, lh: 1.85, gap: 0.7, ls: 0, ul: 'line', ulw: 1.5, c: {} };
+    const base = { mode: 'day', font: 'chat', ff: '', fs: 15, lh: 1.85, gap: 0.7, ls: 0, ul: 'line', ulw: 1.5, c: {} };
+    const look = chatLook();
     if (st === 'umb') {
         const y = pLS('yu-set') || {};
-        Object.assign(base, { mode: y.mode === 'night' ? 'night' : 'day', font: y.font || 'sans', ff: y.ff || '', fs: +y.fs || 15, lh: +y.lh || 1.85, ul: y.ul || 'line', ulw: +y.ulw || 1.5 });
+        Object.assign(base, { mode: y.mode === 'night' ? 'night' : 'day', ff: '', fs: +y.fs || 15, lh: +y.lh || 1.85, ul: y.ul || 'line', ulw: +y.ulw || 1.5 });
         if (y.c) ['day', 'night'].forEach(m => { if (y.c[m]) base.c[m] = Object.assign({}, y.c[m]); });
     } else if (st === 'tree') {
         const t = pLS('fr-set') || {};
         Object.assign(base, { mode: ['day', 'night', 'tree'].includes(t.mode) ? t.mode : 'day', font: 'st', ul: 'line' });
         if (t.tc === 'cu' && t.tcc) ['day', 'night', 'tree'].forEach(m => base.c[m] = { tc: t.tcc });
-    } else if (st === 'st') { Object.assign(base, { mode: 'st', font: 'st', ul: 'hl' }); }
+    } else if (st === 'st') { Object.assign(base, { mode: 'st', ul: 'hl' }); }
+    if (look) Object.assign(base, { fs: look.fs, lh: look.lh, ls: look.ls, gap: look.gap });
     return base;
 }
 const RD = () => {
     let r = null; try { r = JSON.parse(localStorage.getItem('fw-rd2') || 'null'); } catch (e) { /* */ }
     if (!r) r = { style: pLS('yu-set') ? 'umb' : pLS('fr-set') ? 'tree' : 'umb', anim: true };
     for (const k of ['umb', 'tree', 'plain', 'st']) if (!r[k]) r[k] = rdImport(k);
+    if (!r.v3) { r.v3 = 1; for (const k of ['umb', 'tree', 'st']) { const lk = chatLook(); r[k].font = 'chat'; if (lk) Object.assign(r[k], { fs: lk.fs, lh: lk.lh, ls: lk.ls, gap: lk.gap }); } try { localStorage.setItem('fw-rd2', JSON.stringify(r)); } catch (e) { /* */ } }
     return r;
 };
 const saveRD = r => localStorage.setItem('fw-rd2', JSON.stringify(r));
@@ -784,7 +801,8 @@ function rdColors(r) {
     return Object.assign({}, pal, (o.c || {})[o.mode] || {});
 }
 function rdFont(o) {
-    let fam = o.font === 'st' ? (() => { try { return P.getComputedStyle(P.document.body).fontFamily; } catch (e) { return ''; } })() : RD_FONTS[o.font] || RD_FONTS.sans;
+    if (o.font === 'chat') { const lk = chatLook(); if (lk) { const ff = String(o.ff || '').trim(); return (ff ? `'${ff.replace(/'/g, '')}',` : '') + lk.family; } }
+    let fam = o.font === 'st' || o.font === 'chat' ? (() => { try { return P.getComputedStyle(P.document.body).fontFamily; } catch (e) { return ''; } })() : RD_FONTS[o.font] || RD_FONTS.sans;
     const ff = String(o.ff || '').trim();
     if (ff) fam = `'${ff.replace(/'/g, '')}',` + fam;
     return fam || RD_FONTS.sans;
@@ -794,7 +812,7 @@ function applyRD(L) {
     L.classList.remove('rs-st', 'rs-umb', 'rs-tree', 'rs-plain', 'ul-line', 'ul-hl', 'ul-wave', 'ul-dash', 'ul-dot', 'noanim', 'rdark');
     L.classList.add('rd', 'rs-' + r.style); if (o.ul !== 'no') L.classList.add('ul-' + o.ul); if (!r.anim) L.classList.add('noanim');
     if (o.mode === 'night' || o.mode === 'tree') L.classList.add('rdark');
-    const v = { rbg: c.bg, rink: c.ink, rline: c.line, rtc: c.tc, rq: c.q, rem: c.em, rmeta: c.meta, rrain: c.rain, ulc: c.ul, ulw: (+o.ulw || 1.5) + 'px', rfont: rdFont(o), rfs: (+o.fs || 15) + 'px', rlh: String(+o.lh || 1.85), rgap: (+o.gap >= 0 ? +o.gap : 0.7) + 'em', rls: (+o.ls || 0) + 'em' };
+    const v = { rbg: c.bg, rink: c.ink, rline: c.line, rtc: c.tc, rq: c.q, rem: c.em, rmeta: c.meta, rrain: c.rain, ulc: c.ul, ulw: (+o.ulw || 1.5) + 'px', rfont: rdFont(o), rfw: o.font === 'chat' ? ((chatLook() || {}).weight || '400') : '400', rfs: (+o.fs || 15) + 'px', rlh: String(+o.lh || 1.85), rgap: (+o.gap >= 0 ? +o.gap : 0.7) + 'em', rls: (+o.ls || 0) + 'em' };
     Object.entries(v).forEach(([k, x]) => L.style.setProperty('--' + k, x));
     if (r.style === 'tree') { L.style.setProperty('--ftree', c.rain); L.style.setProperty('--fstar', o.mode === 'tree' ? '#D4AF37' : '#C9A24A'); L.style.setProperty('--fsnow', o.mode === 'day' ? '#C7CDD3' : c.ink); }
 }
@@ -832,7 +850,7 @@ function openRdSet(after) {
 <div class="sec"><h2>美化</h2><div class="box">${[['umb', '一把伞', '和酒馆里的一把伞一样'], ['tree', '剪影树林', '和酒馆里的剪影树林一样'], ['st', '跟随酒馆', '用酒馆现在的主题'], ['plain', '简洁', '只有底色和字']].map(([v, t, d]) => `<button class="row" data-sty="${v}"><span class="t">${t}<small>${d}</small></span>${r.style === v ? '<span class="v" style="color:var(--ink);font-weight:800">✓</span>' : ''}</button>`).join('')}</div></div>
 ${r.style !== 'st' ? `<div class="sec"><h2>模式</h2><div class="opts">${RD_MODES(r.style).map(([v, t]) => `<button class="opt ${o.mode === v ? 'on' : ''}" data-md="${v}">${t}</button>`).join('')}</div></div>` : ''}
 ${r.style === 'umb' ? `<div class="sec"><h2>顶栏</h2><div class="box"><div class="row"><span class="t">名字</span><input class="rin" data-hd="hdName" value="${esc(o.hdName || '')}" placeholder="空着就用角色名"></div><div class="row"><span class="t">下面那行字</span><input class="rin" data-hd="hdText" value="${esc(o.hdText ?? '')}" placeholder="空着就跟酒馆里一样"></div></div></div>` : ''}
-<div class="sec"><h2>字体</h2><div class="opts">${[['sans', '黑体'], ['serif', '宋体'], ['st', '跟随酒馆']].map(([v, t]) => `<button class="opt ${o.font === v ? 'on' : ''}" data-font="${v}">${t}</button>`).join('')}</div><div class="box" style="margin-top:8px"><div class="row"><span class="t">手机字体名</span><input class="rin" data-ff="1" value="${esc(o.ff || '')}" placeholder="手机里装了的字体名，可不填"></div></div></div>
+<div class="sec"><h2>字体</h2><div class="opts">${[['chat', '和聊天一样'], ['sans', '黑体'], ['serif', '宋体'], ['st', '酒馆字体']].map(([v, t]) => `<button class="opt ${o.font === v ? 'on' : ''}" data-font="${v}">${t}</button>`).join('')}</div><div class="box" style="margin-top:8px"><div class="row"><span class="t">手机字体名</span><input class="rin" data-ff="1" value="${esc(o.ff || '')}" placeholder="手机里装了的字体名，可不填"></div></div></div>
 <div class="sec"><h2>文字</h2><div class="box">${sl('fs', '字号')}${sl('lh', '行距')}${sl('gap', '段距')}${sl('ls', '字间距')}</div></div>
 <div class="sec"><h2>对话划线（引号里的话）</h2><div class="opts">${[['no', '不划'], ['line', '直线'], ['hl', '荧光笔'], ['wave', '波浪'], ['dash', '虚线'], ['dot', '点线']].map(([v, t]) => `<button class="opt ${o.ul === v ? 'on' : ''}" data-ul="${v}">${t}</button>`).join('')}</div>${o.ul !== 'no' && o.ul !== 'hl' ? `<div class="box" style="margin-top:8px">${sl('ulw', '线的粗细')}</div>` : ''}</div>
 <div class="sec"><h2>颜色${r.style === 'st' ? '' : '（' + (RD_MODES(r.style).find(x => x[0] === o.mode) || ['', ''])[1] + '单独存）'}</h2><div class="box">
@@ -884,7 +902,7 @@ function openStory(x, reuse) {
     const draw = () => {
         const c = charOf(x.charId), u = userOf(x.userId);
         L.innerHTML = `<div class="fh"><button class="ib" data-a="back">${ICON.back}</button><b>${editing ? '编辑正文' : ''}</b><button class="ib" data-a="fav">${x.fav ? ICON.starF : ICON.star}</button></div>
-<div class="fb" data-a="tog">${editing ? `<textarea class="edit">${esc(x.text)}</textarea>` : `${rdHead(x, c)}
+${editing ? '' : `<div class="rtop" data-a="tog">${rdHead(x, c)}</div>`}<div class="fb" data-a="tog">${editing ? `<textarea class="edit">${esc(x.text)}</textarea>` : `
   <div class="rh"><div class="m"><span class="tt">${esc(x.title)}</span><span>·</span><span>${esc(c?.name || x.charName || '已删除的角色')} × ${esc(u?.name || x.userName || '我')}</span><span>·</span><span>${words(x.text).toLocaleString()} 字</span>${x.pov && c ? `<span>·</span><span>${esc(povLabel(x.pov, c, u || { name: x.userName || '我' }))}</span>` : ''}${x.tplName && x.tplName !== x.title ? `<span>·</span><span>${esc(x.tplName)}</span>` : ''}</div></div>
   <div class="rt">${fmtParas(x.text)}</div>${rdEnd()}`}</div>${editing ? '' : rainHTML()}
 <div class="ff">${editing ? `<button data-a="cancel">${ICON.x}<span>取消</span></button><button data-a="saveedit">${ICON.pen}<span>保存</span></button>` : `<button data-a="rdset"><svg viewBox="0 0 24 24"><path d="M4 18.5L9 5.5l5 13M5.8 14h6.4"/><path d="M15.5 12.2c.6-1 1.6-1.5 2.8-1.5 1.7 0 2.7 1 2.7 2.7v5.1M21 15.4c-3.6-.3-5.9.5-5.9 1.9 0 1 .8 1.6 1.9 1.6 2 0 4-1.5 4-3.5"/></svg><span>美化</span></button><button data-a="rename">${ICON.name}<span>改名</span></button><button data-a="edit">${ICON.pen}<span>编辑</span></button><button data-a="cont">${ICON.more}<span>续写</span></button><button data-a="copy">${ICON.copy}<span>复制</span></button><button data-a="dl">${ICON.dl}<span>导出</span></button><button data-a="del" class="dng">${ICON.del}<span>删除</span></button>`}</div>`;
@@ -1171,7 +1189,7 @@ ${s.mode === 'custom' ? `<div class="sec"><h2>自定义 API</h2><div class="box"
   <button class="row" data-s="import"><span class="t" style="font-weight:700">从备份恢复</span></button>
   <button class="row" data-s="txtall"><span class="t" style="font-weight:700">导出全部番外为 txt</span></button>
 </div><p class="hint">番外存在这个浏览器里（和酒馆同一个），换设备不会同步。</p></div>
-<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.7.2 · 生成、存储你和角色的番外</small></span></div></div></div>`;
+<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.7.3 · 生成、存储你和角色的番外</small></span></div></div></div>`;
     pg.scrollTop = st;
     pg.onchange = e => {
         const k = e.target.dataset.sw; if (!k) return;
