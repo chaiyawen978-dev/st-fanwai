@@ -1,11 +1,13 @@
 // 番外 · 酒馆版：生成、存储你和角色的番外（界面在 app.html，用 iframe 打开，样式不受酒馆主题影响）
 (function () {
 'use strict';
-const VER = '1.6.0';
+const VER = '1.6.1';
 const BASE = (() => {
     const t = [...document.querySelectorAll('script[src*="st-fanwai"],link[href*="st-fanwai"]')].map(x => x.src || x.href)[0] || (document.currentScript && document.currentScript.src);
     return t ? t.replace(/[^/]*(\?.*)?$/, '') : '/scripts/extensions/third-party/st-fanwai/';
 })();
+const WRAP_CSS = 'position:fixed;inset:0;z-index:2147483000;background:var(--SmartThemeBlurTintColor,#111);display:none;height:100dvh';
+const FRAME_CSS = 'border:0;width:100%;height:100%;display:block;background:transparent';
 let wrap = null, frame = null, armed = false, ball = null, timer = 0, seenDone = 0;
 const isOpen = () => wrap && wrap.style.display !== 'none';
 
@@ -13,10 +15,10 @@ function mount() {
     if (wrap) return;
     wrap = document.createElement('div');
     wrap.id = 'fanwai-st';
-    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:var(--SmartThemeBlurTintColor,#111);display:none;height:100dvh';
+    wrap.style.cssText = WRAP_CSS;
     frame = document.createElement('iframe');
     frame.src = BASE + 'app.html?v=' + VER;
-    frame.style.cssText = 'border:0;width:100%;height:100%;display:block;background:transparent';
+    frame.style.cssText = FRAME_CSS;
     frame.setAttribute('allow', 'clipboard-write');
     wrap.appendChild(frame);
     ['click', 'mousedown', 'touchstart', 'pointerdown', 'keydown', 'wheel'].forEach(t => wrap.addEventListener(t, e => e.stopPropagation()));
@@ -25,7 +27,7 @@ function mount() {
 function fw() { try { return frame && frame.contentWindow && frame.contentWindow.FW; } catch (e) { return null; } }
 function open(tab) {
     mount();
-    wrap.classList.remove('mini'); mode = 'full'; clearInterval(timer);
+    unMini(); mode = 'full';
     const f0 = fw(); seenDone = f0 ? f0.state().done : 0;
     wrap.style.display = 'block';
     document.documentElement.style.overflow = 'hidden';
@@ -39,90 +41,103 @@ function hideApp() {
     document.documentElement.style.overflow = '';
     if (armed) { armed = false; try { if (history.state && history.state.fanwai) history.back(); } catch (e) { /* */ } }
 }
-function close() { hideApp(); if (wrap) wrap.classList.remove('mini'); mode = 'off'; clearInterval(timer); }
+function close() { unMini(); hideApp(); mode = 'off'; }
 
-/* ---------- 小窗：缩成顶部的小窗口，边玩边等；点放大回全屏，长按顶条关掉 ---------- */
+/* ---------- 小窗（照捡手机）：整个番外缩成一个浮着的小卡片，后面酒馆照常聊
+   点上面的小条 → 回全屏；拖小条 → 移动；拖右下角 / 两指捏合 → 调大小；在小窗上长按约半秒 → 关掉 ---------- */
 let mode = 'off'; // off | full | mini
+let grip = null, rsz = null;
+const MS = (() => { let m = null; try { m = JSON.parse(localStorage.getItem('fanwai-mini') || 'null'); } catch (e) { /* */ } return Object.assign({ w: 250, h: 470, x: -1, y: -1 }, m || {}); })();
+const saveMS = () => { try { localStorage.setItem('fanwai-mini', JSON.stringify(MS)); } catch (e) { /* */ } };
 function miniCSS() {
     if (document.getElementById('fanwai-mini-css')) return;
     const st = document.createElement('style'); st.id = 'fanwai-mini-css';
     st.textContent = `
-#fanwai-st .fw-bar{display:none}
-#fanwai-st.mini{inset:auto!important;left:8px!important;right:8px!important;top:var(--fw-top,50px)!important;bottom:auto!important;height:var(--fw-h,46dvh)!important;border-radius:16px;overflow:hidden;
-box-shadow:0 10px 34px rgba(0,0,0,.45);border:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.15));display:flex!important;flex-direction:column}
-#fanwai-st.mini .fw-bar{display:flex;align-items:center;gap:8px;height:34px;flex:none;padding:0 6px 0 12px;background:var(--SmartThemeBlurTintColor,#181818);color:var(--SmartThemeBodyColor,#ddd);
-touch-action:none;user-select:none;-webkit-user-select:none;font-size:13px;border-bottom:1px solid var(--SmartThemeBorderColor,rgba(255,255,255,.1))}
-#fanwai-st.mini .fw-bar .fw-grip{width:28px;height:4px;border-radius:2px;background:currentColor;opacity:.35;flex:none}
-#fanwai-st.mini .fw-bar .fw-tt{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;opacity:.85}
-#fanwai-st.mini .fw-bar .fw-b{width:30px;height:28px;display:flex;align-items:center;justify-content:center;border-radius:8px;opacity:.8;cursor:pointer}
-#fanwai-st.mini .fw-bar.press{opacity:.6}
-#fanwai-st.mini iframe{flex:1;height:auto!important;min-height:0}
-#fanwai-st.mini .fw-rs{position:absolute;left:50%;bottom:0;width:60px;height:14px;margin-left:-30px;touch-action:none;cursor:ns-resize;display:flex;align-items:center;justify-content:center}
-#fanwai-st.mini .fw-rs:after{content:"";width:36px;height:4px;border-radius:2px;background:var(--SmartThemeBodyColor,#ddd);opacity:.4}
-#fanwai-st:not(.mini) .fw-rs{display:none}`;
+#fanwai-st.mini{overflow:hidden;border-radius:22px;box-shadow:0 10px 36px rgba(0,0,0,.22),0 0 0 1px rgba(0,0,0,.06);touch-action:pan-y}
+#fanwai-st.mini iframe{position:absolute;left:0;top:0;transform-origin:0 0}
+#fanwai-grip{position:fixed;z-index:2147483001;width:60px;height:20px;display:none;align-items:center;justify-content:center;gap:3px;border-radius:10px;
+background:rgba(255,255,255,.95);box-shadow:0 4px 14px rgba(0,0,0,.14);cursor:pointer;touch-action:none;user-select:none;-webkit-user-select:none}
+#fanwai-grip i{width:4px;height:4px;border-radius:50%;background:rgba(0,0,0,.32)}
+#fanwai-grip.run i{animation:fanwaiDot 1.2s infinite}#fanwai-grip.run i:nth-child(2){animation-delay:.2s}#fanwai-grip.run i:nth-child(3){animation-delay:.4s}
+#fanwai-grip.done i{background:var(--SmartThemeQuoteColor,#e18a24)}
+@keyframes fanwaiDot{0%,100%{opacity:.25}50%{opacity:1}}
+#fanwai-rs{position:fixed;z-index:2147483001;width:26px;height:26px;display:none;cursor:nwse-resize;touch-action:none}`;
     document.head.appendChild(st);
 }
-function buildBar() {
-    if (wrap.querySelector('.fw-bar')) return;
-    const bar = document.createElement('div'); bar.className = 'fw-bar';
-    bar.innerHTML = '<span class="fw-grip"></span><span class="fw-tt">番外</span><span class="fw-b" data-fw="full" title="全屏"><i class="fa-solid fa-expand"></i></span><span class="fw-b" data-fw="close" title="关闭"><i class="fa-solid fa-xmark"></i></span>';
-    wrap.insertBefore(bar, frame);
-    const rs = document.createElement('div'); rs.className = 'fw-rs'; wrap.appendChild(rs);
-    // 顶条：拖动上下移动，长按关掉
-    let down = false, moved = false, longed = false, sy = 0, st0 = 0, lp = 0;
-    bar.addEventListener('pointerdown', e => {
-        const b = e.target.closest('[data-fw]');
-        if (b) { e.stopPropagation(); return; }
-        down = true; moved = false; longed = false; sy = e.clientY; st0 = wrap.getBoundingClientRect().top;
-        bar.classList.add('press'); try { bar.setPointerCapture(e.pointerId); } catch (er) { /* */ }
-        lp = setTimeout(() => { if (!moved) { longed = true; bar.classList.remove('press'); close(); try { toastr.info('番外小窗已关，顶栏羽毛图标能再打开', '', { timeOut: 2200 }); } catch (er) { /* */ } } }, 600);
+function buildMini() {
+    miniCSS();
+    if (grip) return;
+    grip = document.createElement('div'); grip.id = 'fanwai-grip'; grip.title = '点一下全屏，拖动移位置，长按关掉';
+    grip.innerHTML = '<i></i><i></i><i></i>';
+    rsz = document.createElement('div'); rsz.id = 'fanwai-rs';
+    document.body.appendChild(grip); document.body.appendChild(rsz);
+    ['click', 'mousedown', 'touchstart'].forEach(t => { grip.addEventListener(t, e => e.stopPropagation()); rsz.addEventListener(t, e => e.stopPropagation()); });
+    // 小条：点 = 全屏，拖 = 移动，长按 = 关
+    grip.addEventListener('pointerdown', e => {
+        e.preventDefault(); e.stopPropagation();
+        const sx = e.clientX, sy = e.clientY, ox = MS.x, oy = MS.y; let moved = false, longed = false;
+        const lp = setTimeout(() => { if (!moved) { longed = true; miniClose(); } }, 600);
+        const mv = ev => { if (Math.abs(ev.clientX - sx) + Math.abs(ev.clientY - sy) > 6) { moved = true; clearTimeout(lp); } if (moved) { MS.x = ox + ev.clientX - sx; MS.y = oy + ev.clientY - sy; fitMini(); } };
+        const up = ev => { clearTimeout(lp); window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); saveMS(); if (!moved && !longed && ev.type === 'pointerup') open(); };
+        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     });
-    bar.addEventListener('pointermove', e => {
-        if (!down) return; const dy = e.clientY - sy;
-        if (!moved && Math.abs(dy) > 6) { moved = true; clearTimeout(lp); }
-        if (moved) { const t = Math.max(0, Math.min(innerHeight - 80, st0 + dy)); wrap.style.setProperty('--fw-top', t + 'px'); }
+    // 右下角：调大小
+    rsz.addEventListener('pointerdown', e => {
+        e.preventDefault(); e.stopPropagation();
+        const sx = e.clientX, sy = e.clientY, ow = MS.w, oh = MS.h;
+        const mv = ev => { MS.w = ow + ev.clientX - sx; MS.h = oh + ev.clientY - sy; fitMini(); };
+        const up = () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); saveMS(); };
+        window.addEventListener('pointermove', mv); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     });
-    const up = () => { if (!down) return; down = false; clearTimeout(lp); bar.classList.remove('press'); if (moved) savePos(); };
-    bar.addEventListener('pointerup', up); bar.addEventListener('pointercancel', up);
-    bar.addEventListener('click', e => { const b = e.target.closest('[data-fw]'); if (!b) return; if (b.dataset.fw === 'full') open(); else close(); });
-    bar.addEventListener('contextmenu', e => e.preventDefault());
-    // 底边：拖动改高度
-    let rd = false, ry = 0, h0 = 0;
-    rs.addEventListener('pointerdown', e => { rd = true; ry = e.clientY; h0 = wrap.getBoundingClientRect().height; try { rs.setPointerCapture(e.pointerId); } catch (er) { /* */ } e.stopPropagation(); });
-    rs.addEventListener('pointermove', e => { if (!rd) return; const h = Math.max(160, Math.min(innerHeight - 40, h0 + e.clientY - ry)); wrap.style.setProperty('--fw-h', h + 'px'); });
-    const rup = () => { if (rd) { rd = false; savePos(); } };
-    rs.addEventListener('pointerup', rup); rs.addEventListener('pointercancel', rup);
+    window.addEventListener('resize', () => { if (mode === 'mini') fitMini(); });
 }
-function savePos() { try { localStorage.setItem('fanwai-mini-pos', JSON.stringify({ top: wrap.style.getPropertyValue('--fw-top'), h: wrap.style.getPropertyValue('--fw-h') })); } catch (e) { /* */ } }
+function fitMini() {
+    const w = innerWidth, h = innerHeight;
+    const pw = Math.round(Math.max(180, Math.min(w - 8, MS.w))), ph = Math.round(Math.max(240, Math.min(h - 40, MS.h))); MS.w = pw; MS.h = ph;
+    let x = MS.x, y = MS.y;
+    if (x < 0 && y < 0) { x = Math.round((w - pw) / 2); y = 60; }
+    x = Math.max(4 - pw * 0.7, Math.min(w - pw * 0.3, x)); y = Math.max(0, Math.min(h - 40, y));
+    MS.x = x; MS.y = y;
+    const z = Math.max(0.5, Math.min(1, pw / 390));
+    wrap.style.left = x + 'px'; wrap.style.top = (y + 26) + 'px'; wrap.style.width = pw + 'px'; wrap.style.height = ph + 'px';
+    frame.style.width = (pw / z) + 'px'; frame.style.height = (ph / z) + 'px'; frame.style.transform = `scale(${z})`;
+    grip.style.left = (x + pw / 2 - 30) + 'px'; grip.style.top = (y + 2) + 'px';
+    rsz.style.left = (x + pw - 26) + 'px'; rsz.style.top = (y + 26 + ph - 26) + 'px';
+}
 function minimize() {
     if (!wrap) return;
-    miniCSS(); buildBar();
+    buildMini();
     document.documentElement.style.overflow = '';
-    if (!wrap.style.getPropertyValue('--fw-top')) {
-        let pos = null; try { pos = JSON.parse(localStorage.getItem('fanwai-mini-pos') || 'null'); } catch (e) { /* */ }
-        const tb = document.getElementById('top-bar') || document.getElementById('top-settings-holder');
-        wrap.style.setProperty('--fw-top', (pos && pos.top) || ((tb ? tb.getBoundingClientRect().bottom : 0) + 6) + 'px');
-        wrap.style.setProperty('--fw-h', (pos && pos.h) || '46dvh');
-    }
-    wrap.classList.add('mini'); wrap.style.display = 'flex'; mode = 'mini';
+    wrap.style.cssText = 'position:fixed;z-index:2147483000;background:var(--SmartThemeBlurTintColor,#111);display:block';
+    wrap.classList.add('mini'); mode = 'mini';
+    grip.style.display = 'flex'; rsz.style.display = 'block';
+    fitMini();
     tick(); clearInterval(timer); timer = setInterval(tick, 1000);
 }
-function tick() {
-    if (mode !== 'mini') return clearInterval(timer);
-    const f = fw(); const s = f ? f.state() : { state: 'idle' };
-    let t = '番外 · 长按这条关掉';
-    if (s.state === 'run') t = `正在写 ${s.secs ? s.secs + ' 秒' : ''}${s.words ? ' · ' + s.words + ' 字' : ''}`;
-    else if (s.done && s.done !== seenDone) t = '写好了';
-    else if (s.state === 'err') t = '没写成';
-    const el = wrap.querySelector('.fw-tt'); if (el && el.textContent !== t) el.textContent = t;
+function unMini() {
+    if (!wrap) return;
+    wrap.classList.remove('mini');
+    const d = wrap.style.display; wrap.style.cssText = WRAP_CSS; wrap.style.display = d;
+    frame.style.cssText = FRAME_CSS;
+    if (grip) { grip.style.display = 'none'; rsz.style.display = 'none'; }
+    clearInterval(timer);
 }
-function hideBall() { /* 旧版悬浮球已去掉 */ }
+function miniClose() {
+    try { navigator.vibrate && navigator.vibrate(20); } catch (e) { /* */ }
+    close();
+    try { toastr.info('番外小窗已关，顶栏羽毛图标或魔杖菜单可以再打开', '', { timeOut: 2200 }); } catch (e) { /* */ }
+}
+function tick() {
+    if (mode !== 'mini' || !grip) return clearInterval(timer);
+    const f = fw(); const s = f ? f.state() : { state: 'idle' };
+    grip.className = s.state === 'run' ? 'run' : (s.done && s.done !== seenDone) ? 'done' : '';
+}
 
 window.addEventListener('popstate', () => {
     if (!armed || !isOpen() || mode === 'mini') return;
     armed = false; document.documentElement.style.overflow = '';
-    // 用返回键退出时，如果还在写就变成小窗，否则关掉
-    const f = fw(); if (f && f.state().state === 'run') minimize(); else { wrap.style.display = 'none'; mode = 'off'; }
+    // 在首页按返回键：退出全屏，缩成小窗（同捡手机）
+    minimize();
 });
 
 /* ---------- 入口：魔杖菜单、顶栏、扩展设置 ---------- */
@@ -149,7 +164,7 @@ function addSettingsPanel() {
     const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings'); if (!host) return;
     const box = document.createElement('div');
     box.id = 'fanwai-settings'; box.className = 'inline-drawer';
-    box.innerHTML = '<div class="inline-drawer-toggle inline-drawer-header"><b>番外</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p style="margin:6px 0">生成、存储你和角色的番外。顶栏的羽毛图标、魔杖菜单都能打开；里面点小窗按钮可以缩成顶部小窗，边玩边等，长按小窗顶条关掉。</p><div class="menu_button" style="display:inline-flex" data-o="">打开番外</div> <div class="menu_button" style="display:inline-flex" data-o="gen">写番外</div></div>';
+    box.innerHTML = '<div class="inline-drawer-toggle inline-drawer-header"><b>番外</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p style="margin:6px 0">生成、存储你和角色的番外。顶栏的羽毛图标、魔杖菜单都能打开；里面点小窗按钮可以缩成小窗，边玩边等；小窗上点小条回全屏，长按关掉。</p><div class="menu_button" style="display:inline-flex" data-o="">打开番外</div> <div class="menu_button" style="display:inline-flex" data-o="gen">写番外</div></div>';
     box.querySelectorAll('[data-o]').forEach(b => b.addEventListener('click', () => open(b.dataset.o || undefined)));
     host.appendChild(box);
 }
@@ -164,7 +179,7 @@ function init() {
             if (c.eventTypes.CHAT_CHANGED) c.eventSource.on(c.eventTypes.CHAT_CHANGED, () => { try { if (isOpen()) fw().refresh(); } catch (e) { /* */ } });
         }
     } catch (e) { /* */ }
-    window.FanwaiST = { open, close, minimize, version: VER };
+    window.FanwaiST = { open, close, minimize, miniClose, isMini: () => mode === 'mini', version: VER };
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
