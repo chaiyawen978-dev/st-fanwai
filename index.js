@@ -13,7 +13,7 @@ function mount() {
     wrap.id = 'fanwai-st';
     wrap.style.cssText = 'position:fixed;inset:0;z-index:2147483000;background:var(--SmartThemeBlurTintColor,#111);display:none;height:100dvh';
     frame = document.createElement('iframe');
-    frame.src = BASE + 'app.html?v=1.3.0';
+    frame.src = BASE + 'app.html?v=1.4.0';
     frame.style.cssText = 'border:0;width:100%;height:100%;display:block;background:transparent';
     frame.setAttribute('allow', 'clipboard-write');
     wrap.appendChild(frame);
@@ -67,7 +67,7 @@ function init() {
             if (c.eventTypes.CHAT_CHANGED) c.eventSource.on(c.eventTypes.CHAT_CHANGED, () => { try { if (wrap && wrap.style.display !== 'none') frame.contentWindow.FW.refresh(); } catch (e) { /* */ } });
         }
     } catch (e) { /* */ }
-    window.FanwaiST = { open, close, version: '1.3.0' };
+    window.FanwaiST = { open, close, version: '1.4.0' };
 }
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init); else init();
 })();
