@@ -1,7 +1,7 @@
 // 番外 · 酒馆版：生成、存储你和角色的番外（界面在 app.html，用 iframe 打开，样式不受酒馆主题影响）
 (function () {
 'use strict';
-const VER = '1.6.1';
+const VER = '1.6.2';
 const BASE = (() => {
     const t = [...document.querySelectorAll('script[src*="st-fanwai"],link[href*="st-fanwai"]')].map(x => x.src || x.href)[0] || (document.currentScript && document.currentScript.src);
     return t ? t.replace(/[^/]*(\?.*)?$/, '') : '/scripts/extensions/third-party/st-fanwai/';
@@ -125,7 +125,7 @@ function unMini() {
 function miniClose() {
     try { navigator.vibrate && navigator.vibrate(20); } catch (e) { /* */ }
     close();
-    try { toastr.info('番外小窗已关，顶栏羽毛图标或魔杖菜单可以再打开', '', { timeOut: 2200 }); } catch (e) { /* */ }
+    try { toastr.info('番外小窗已关，魔杖菜单可以再打开', '', { timeOut: 2200 }); } catch (e) { /* */ }
 }
 function tick() {
     if (mode !== 'mini' || !grip) return clearInterval(timer);
@@ -150,28 +150,19 @@ function addWandItem() {
     it.addEventListener('click', () => { try { menu.style.display = 'none'; } catch (e) { /* */ } open(); });
     menu.appendChild(it);
 }
-function addTopButton() {
-    if (document.getElementById('fanwai-top')) return;
-    const holder = document.getElementById('top-settings-holder'); if (!holder) return;
-    const d = document.createElement('div');
-    d.id = 'fanwai-top'; d.className = 'drawer';
-    d.innerHTML = '<div class="drawer-toggle"><div class="drawer-icon fa-solid fa-feather-pointed closedIcon interactable" title="番外" tabindex="0"></div></div>';
-    d.querySelector('.drawer-icon').addEventListener('click', e => { e.stopPropagation(); open(); });
-    holder.appendChild(d);
-}
 function addSettingsPanel() {
     if (document.getElementById('fanwai-settings')) return;
     const host = document.getElementById('extensions_settings2') || document.getElementById('extensions_settings'); if (!host) return;
     const box = document.createElement('div');
     box.id = 'fanwai-settings'; box.className = 'inline-drawer';
-    box.innerHTML = '<div class="inline-drawer-toggle inline-drawer-header"><b>番外</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p style="margin:6px 0">生成、存储你和角色的番外。顶栏的羽毛图标、魔杖菜单都能打开；里面点小窗按钮可以缩成小窗，边玩边等；小窗上点小条回全屏，长按关掉。</p><div class="menu_button" style="display:inline-flex" data-o="">打开番外</div> <div class="menu_button" style="display:inline-flex" data-o="gen">写番外</div></div>';
+    box.innerHTML = '<div class="inline-drawer-toggle inline-drawer-header"><b>番外</b><div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div></div><div class="inline-drawer-content"><p style="margin:6px 0">生成、存储你和角色的番外。从输入框左边的魔杖菜单打开；里面点小窗按钮可以缩成小窗，边玩边等；小窗上点小条回全屏，长按关掉。</p><div class="menu_button" style="display:inline-flex" data-o="">打开番外</div> <div class="menu_button" style="display:inline-flex" data-o="gen">写番外</div></div>';
     box.querySelectorAll('[data-o]').forEach(b => b.addEventListener('click', () => open(b.dataset.o || undefined)));
     host.appendChild(box);
 }
 function init() {
-    const ui = () => { addWandItem(); addTopButton(); addSettingsPanel(); };
+    const ui = () => { addWandItem(); addSettingsPanel(); document.getElementById('fanwai-top')?.remove(); };
     ui();
-    let n = 0; const t = setInterval(() => { ui(); if ((document.getElementById('fanwai-wand') && document.getElementById('fanwai-settings') && document.getElementById('fanwai-top')) || ++n > 30) clearInterval(t); }, 1000);
+    let n = 0; const t = setInterval(() => { ui(); if ((document.getElementById('fanwai-wand') && document.getElementById('fanwai-settings')) || ++n > 30) clearInterval(t); }, 1000);
     try {
         const c = window.SillyTavern.getContext();
         if (c.eventSource && c.eventTypes) {
