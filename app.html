@@ -599,6 +599,16 @@ function switchTab(t) {
     $$('.page').forEach(p => p.hidden = p.dataset.page !== t); render();
 }
 document.addEventListener('click', e => { if (e.target.closest('[data-x]')) closeApp(); else if (e.target.closest('[data-min]')) { e.stopPropagation(); try { P.FanwaiST.minimize(); } catch (er) { /* */ } } }, true);
+// 小窗里长按约半秒不动 → 关掉小窗（同捡手机）
+(() => {
+    let t = 0, sx = 0, sy = 0, fired = false;
+    const isMini = () => { try { return P.FanwaiST.isMini(); } catch (e) { return false; } };
+    const cancel = () => { clearTimeout(t); t = 0; };
+    document.addEventListener('pointerdown', e => { if (!isMini()) return; fired = false; sx = e.clientX; sy = e.clientY; cancel(); t = setTimeout(() => { t = 0; if (!isMini()) return; fired = true; try { P.FanwaiST.miniClose(); } catch (er) { /* */ } }, 600); }, true);
+    document.addEventListener('pointermove', e => { if (t && Math.abs(e.clientX - sx) + Math.abs(e.clientY - sy) > 8) cancel(); }, true);
+    ['pointerup', 'pointercancel'].forEach(k => document.addEventListener(k, cancel, true));
+    ['click', 'contextmenu'].forEach(k => document.addEventListener(k, e => { if (fired) { e.preventDefault(); e.stopPropagation(); if (k === 'click') fired = false; } }, true));
+})();
 $('#nav').onclick = e => { const b = e.target.closest('[data-tab]'); if (b) switchTab(b.dataset.tab); };
 
 /* ---------- 番外库 ---------- */
@@ -952,7 +962,7 @@ ${s.mode === 'custom' ? `<div class="sec"><h2>自定义 API</h2><div class="box"
   <button class="row" data-s="import"><span class="t" style="font-weight:700">从备份恢复</span></button>
   <button class="row" data-s="txtall"><span class="t" style="font-weight:700">导出全部番外为 txt</span></button>
 </div><p class="hint">番外存在这个浏览器里（和酒馆同一个），换设备不会同步。</p></div>
-<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.6.0 · 生成、存储你和角色的番外</small></span></div></div></div>`;
+<div class="sec"><h2>关于</h2><div class="box"><div class="row"><span class="t">番外 · 酒馆版<small>v1.6.1 · 生成、存储你和角色的番外</small></span></div></div></div>`;
     pg.scrollTop = st;
     pg.onchange = e => {
         const k = e.target.dataset.sw; if (!k) return;
